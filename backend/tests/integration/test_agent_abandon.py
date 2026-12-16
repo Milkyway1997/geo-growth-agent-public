@@ -282,3 +282,20 @@ def test_draft_does_not_start_prepublication_sampling(editor, tmp_path, monkeypa
     request = product.AgentPubIn(channel_key=CHANNEL, account_id=aid, preview=preview["identity"])
     assert product.agent_publish_start(editor.item, request)["job"]
     assert len(queued) == 1 and not editor.actions
+
+
+def test_explicit_preview_always_shows_its_own_package(editor):  # noqa: F811
+    import uuid
+
+    from geo.api import product
+
+    state = product.agent_publish_status(editor.item, CHANNEL)
+    aid = state["accounts"][0]["id"]
+    assert "material" not in state["previews"][aid]
+    before = product.agent_publish_status(editor.item, CHANNEL, uuid.UUID(aid))["previews"][aid]
+    assert before["identity"] == state["previews"][aid]["identity"]
+    assert set(before["material"]) == {"title", "text", "tags", "asset_ids"}
+    change(editor.item, "package")
+    after = product.agent_publish_status(editor.item, CHANNEL, uuid.UUID(aid))["previews"][aid]
+    assert before["identity"] != after["identity"]
+    assert before["material"]["text"] != after["material"]["text"] == "changed"

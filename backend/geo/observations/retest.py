@@ -16,6 +16,7 @@ from geo.storage.models import (
     PlannedSample,
     PromptRevision,
     Publication,
+    PublishOperation,
     Query,
     QuerySet,
     Retest,
@@ -322,6 +323,18 @@ def _learning_exclusions(s: Session, rt: Retest, base: Run, after: Run, out: dic
         published = pub.updated_at or pub.verified_at
         declaration = pub.declaration or {}
         if declaration.get("mode") == "agent" and declaration.get("submit_time_known") is not True:
+            reasons.append("unconfirmed_submit_time")
+        elif declaration.get("mode") != "agent" and s.scalar(
+            select(PublishOperation.id)
+            .where(
+                PublishOperation.publication_id == pub.id,
+                PublishOperation.kind == "agent",
+                PublishOperation.phase.in_(("committing", "committed")),
+                PublishOperation.expected_outcome["mode"].astext.is_distinct_from("draft"),
+            )
+            .limit(1)
+        ):
+            # A manually repaired link cannot prove when an earlier automatic submit took effect.
             reasons.append("unconfirmed_submit_time")
         if is_pre_publication(base):
             from geo.planning.loop import PREPUB_FRESH

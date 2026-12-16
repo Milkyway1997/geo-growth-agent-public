@@ -92,7 +92,7 @@ function Accounts({ subject }: { subject: Subject }) {
 
 type AgentCh = { verified: boolean; editor_url: string; target: string | null; environment?: string; write_enabled: boolean; submit_enabled: boolean }
 type Mismatch = { failed?: string[]; title_len?: [number, number]; body_len?: [number, number]; images?: [number, number] }
-type AgentSt = { job: { status?: string; error?: string | null; result?: { status: string; reason?: string | null; url?: string } }; accounts: Pick<Account, "id" | "handle" | "mode" | "status">[]; previews: Record<string, { identity?: string; mode?: string; error?: string }>; operation: { id: string; status: string; phase: string; last: string | null; reason: string | null; draft_parts?: string[] | null; mismatch?: Mismatch | null } | null; publication: { id?: string; verification: string; url: string | null; remote_state?: string } | null }
+type AgentSt = { job: { status?: string; error?: string | null; result?: { status: string; reason?: string | null; url?: string } }; accounts: Pick<Account, "id" | "handle" | "mode" | "status">[]; previews: Record<string, { identity?: string; mode?: string; error?: string; material?: { title: string; text: string; tags: string[]; asset_ids: string[] } }>; operation: { id: string; status: string; phase: string; last: string | null; reason: string | null; draft_parts?: string[] | null; mismatch?: Mismatch | null } | null; publication: { id?: string; verification: string; url: string | null; remote_state?: string } | null }
 const AGENT_ST: Record<string, string> = { done: '已发布并回读', draft_saved: '已存草稿（未提交）', paused: '已暂停，等真人处理', needs_verification: '已提交，待核对/回读未通过（不会重复提交）', failed: '失败', interrupted: '服务重启，任务中断，请重试', already_published: '该版本已发布过', abandoned: '已放弃（未提交）' }
 const AGENT_WHY: Record<string, string> = { captcha_required: '窗口里出现了验证，请真人完成', login_required: '副账号未登录，请点“打开登录窗口”登录', human_verification: '平台要求本人短信验证码/原设备扫码：请在已打开的副账号窗口完成验证（不要关窗口），之后点“已处理，继续”只读核对', link_not_found: '没找到作品链接', readback_pending: '平台审核中/读不到页面，待核对', readback_failed: '回读内容对不上，待核对', readback_needs_verification: '回读未通过，待核对', existing_draft: '编辑器里已有上次留下的内容（系统不沿用、也不替你删）：请在副账号窗口清空或点平台的“放弃”，再点“已处理，继续”', editor_mismatch: '提交前核对：编辑器里的内容和图文包对不上，没有提交。请看窗口里哪一项不对，清空后重新发布', draft_save_unverified: '点了存草稿，但没看到平台的成功提示：请在平台草稿箱核对', confirmation_missing: '点了发布，没找到确认按钮：结果未知，请在平台核对，不会重复提交', declaration_unconfirmed: '没确认 AI 声明已勾选，不登记：请在平台核对作品的声明', receipt_changed: '执行中发布记录有变化，请刷新核对', abandoned_by_user: '这次尝试已放弃，可重新发布', title_failed: '填标题没成功（可能超出平台字数）', body_failed: '填正文没成功', images_failed: '上传图片没成功', tags_failed: '加标签没成功', ai_label_failed: 'AI 声明没勾上或勾选态核对不到，没有提交', cover_failed: '设置封面没成功', submit_button_not_found: '没找到发布按钮，没有提交，可重试', draft_button_not_found: '没找到存草稿按钮，可重试' }
 const PART: Record<string, string> = { title: '标题', body: '正文', images: '图片', label: 'AI 声明', resume_prompt: '平台提示有未发布的草稿', error: '页面读取出错' }
@@ -106,17 +106,29 @@ function AgentPublish({ cid, channel }: { cid: string; channel: string }) {
   const [baseWait, setBaseWait] = useState(false)
   const [selected, setSelected] = useState('')
   const [sending, setSending] = useState(false)
+  const [confirmed, setConfirmed] = useState('')
   const accounts = st?.accounts ?? []
   const accountId = accounts.length === 1 ? accounts[0].id : (accounts.find(a => a.id === selected)?.id ?? '')
-  const refresh = useCallback(async () => { const x = await api<AgentSt>(`/content/${cid}/agent-publish?channel_key=${channel}`); setSt(x); return x }, [cid, channel])
+  const refresh = useCallback(async () => { const x = await api<AgentSt>(`/content/${cid}/agent-publish?channel_key=${channel}`); setConfirmed(''); setSt(x); return x }, [cid, channel])
   useEffect(() => { api<Record<string, AgentCh>>('/agent-publish/channels').then((m) => setCh(m[channel] ?? null)); const t = setTimeout(refresh, 0); return () => clearTimeout(t) }, [channel, refresh])
   if (ch === undefined) return null
   if (ch === null) return <span className="muted">该渠道还没有 Agent 发布技能：用图文包半自动发布，再在下方登记链接。</span>
   const running = sending || st?.job.status === 'running'
   const preview = st?.previews?.[accountId]
   const submitting = preview?.mode === 'submit'
+  const material = preview?.material
+  const review = async () => {
+    setMsg('')
+    setConfirmed('')
+    setBaseWait(false)
+    setSending(true)
+    try {
+      const next = await api<AgentSt>(`/content/${cid}/agent-publish?channel_key=${channel}&review_account=${accountId}`)
+      setSt(next)
+    } catch (e) { setMsg(String(e)) } finally { setSending(false) }
+  }
   const start = async (skip = false) => {
-    if (!accountId || !preview?.identity || running) return
+    if (!accountId || !preview?.identity || !material || confirmed !== preview.identity || running) return
     setSending(true)
     setMsg('')
     setBaseWait(false)
@@ -127,18 +139,28 @@ function AgentPublish({ cid, channel }: { cid: string; channel: string }) {
   }
   const op = st?.operation
   const res = st?.job.result
-  const can = !!preview?.identity && submitting === ch.submit_enabled && ch.write_enabled && (ch.verified || ch.environment === 'test')
+  const can = !!material && confirmed === preview?.identity && !!preview?.identity && submitting === ch.submit_enabled && ch.write_enabled && (ch.verified || ch.environment === 'test')
   return (
     <div style={{ border: '1px dashed #cbd5e1', borderRadius: 6, padding: 6, maxWidth: 420 }}>
       <div><b>Agent 发布</b> <span className="muted">{!ch.verified ? '技能未经实测' : '技能已实测'} · {ch.write_enabled ? (ch.submit_enabled ? '可提交发布' : '只存草稿（提交开关未开）') : '写入开关未开（负责人设置）'}</span></div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-        <select aria-label="本次发布副账号" value={accountId} disabled={running || accounts.length < 2} onChange={e => { setSelected(e.target.value); setBaseWait(false); setMsg('') }}>
+        <select aria-label="本次发布副账号" value={accountId} disabled={running || accounts.length < 2} onChange={e => { setSelected(e.target.value); setConfirmed(''); setBaseWait(false); setMsg('') }}>
           {accounts.length !== 1 && <option value="">{accounts.length ? '请选择副账号' : '暂无可用副账号'}</option>}
           {accounts.map(a => <option key={a.id} value={a.id}>{a.handle}（{MODE[a.mode] ?? a.mode}{a.status === 'login_required' ? '，需重新登录' : ''}）</option>)}
         </select>
         <button className="btn ghost" disabled={!accountId || running} onClick={async () => { try { await post(`/content/${cid}/agent-publish/login-window`, { channel_key: channel, account_id: accountId }); setMsg('已打开副账号专用窗口：请真人登录一次（系统不代为登录），登录后保持窗口') } catch (e) { setMsg(String(e).replace(/^Error: \d+ /, '')) } }}>打开登录窗口</button>
-        <button className="btn" disabled={!can || running || !accountId} title={can ? '' : '负责人开启写入开关、且该渠道技能经实测后才能使用'} onClick={() => start()}>{running ? '执行中…' : op?.status === 'paused' ? '已处理，继续' : ch.submit_enabled ? 'Agent 发布' : 'Agent 存草稿'}</button>
+        <button className="btn ghost" disabled={running || !accountId || !ch.write_enabled} onClick={review}>核对本次图文</button>
+        <button className="btn" disabled={!can || running || !accountId} title={can ? '' : '请先核对本次图文、账号和发布方式，并确认渠道已授权'} onClick={() => start()}>{running ? '执行中…' : op?.status === 'paused' ? '已处理，继续' : ch.submit_enabled ? 'Agent 发布' : 'Agent 存草稿'}</button>
       </div>
+      {material && preview?.identity && <div style={{ overflowWrap: 'anywhere' }}>
+        <b>{material.title}</b>
+        <div style={{ whiteSpace: 'pre-wrap', maxHeight: 180, overflow: 'auto' }}>{material.text}</div>
+        <div>{material.tags.join(' · ')}</div>
+        {material.asset_ids.map((id, i) => <MediaImage key={id + i} id={id} alt={`配图 ${i + 1}`} style={{ width: 110, height: 80, objectFit: 'contain' }} />)}
+        <label><input type="checkbox" disabled={running} checked={confirmed === preview.identity}
+          onChange={e => setConfirmed(e.target.checked ? preview.identity! : '')} />
+          已核对以上图文和副账号，确认本次{submitting ? '提交发布' : '仅存草稿'}</label>
+      </div>}
       {preview?.error && <div className="small">{preview.error}</div>}
       {preview?.identity && submitting !== ch.submit_enabled && <div className="small">发布模式有变化，请刷新后核对</div>}
       {op && <div className="muted" style={{ marginTop: 4 }}>进度：{PHASE[op.phase] ?? op.phase}{op.last ? ` · ${AGENT_ST[op.last] ?? op.last}` : ''}{op.reason ? `（${AGENT_WHY[op.reason] ?? op.reason}）` : ''}</div>}
@@ -195,12 +217,13 @@ function ItemFlow({ it, content, reload }: { it: PlanItem; content: ContentRow |
       {content && <span className="muted">稿件：{content.title}（{content.status === 'ready' ? '已通过检查' : content.status === 'published' ? '已发布' : '需修改'}）</span>}
       {guard && (guard.allowed ? <span className="tag ok">可以发布{guard.account ? `（${guard.account.handle}）` : ''}</span> : <span className="muted">不能发布{guard.account ? `（检查账号：${guard.account.handle}）` : ''}：{guard.reasons.join('；')}</span>)}
       {pkg && <div style={{ border: '1px solid #e2e8f0', borderRadius: 6, padding: 6, maxWidth: 420 }}>
+        <b>手动复制用图文包 · Agent 操作前请单独核对本次图文</b>
         {pkg.issues.length ? <div className="banner small">检查未通过（可再点一次重新生成）：{(['quality', 'fact', 'wording', 'format'] as const).filter((c) => pkg.issues.some((x) => (x.category ?? 'format') === c)).map((c) => <div key={c}><b>{ISSUE_CAT[c]}</b>：{pkg.issues.filter((x) => (x.category ?? 'format') === c).map((x) => ISSUE[x.type] ?? x.type).join('、')}</div>)}</div> : <span className="tag ok">平台格式检查通过</span>}
         {pkg.title && <><div><b>{pkg.title}</b></div><div style={{ whiteSpace: 'pre-wrap', maxHeight: 160, overflow: 'auto' }}>{pkg.caption ?? pkg.body}</div>{pkg.tags?.length ? <div className="muted">{pkg.tags.map((t) => `#${t}`).join(' ')}</div> : null}
           {pkg.images?.length ? <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0' }}>{pkg.images.map((im) => <figure key={im.asset_id} style={{ margin: 0, width: 120 }}><MediaImage id={im.asset_id} alt={im.caption} style={{ width: 120, height: 80, objectFit: 'cover', borderRadius: 4 }} /><figcaption className="muted" style={{ fontSize: 11 }}>{im.slot === 'cover' ? '封面' : im.marker} {im.caption.slice(0, 16)}</figcaption></figure>)}</div> : null}
           <button className="btn ghost" disabled={!pkg.ok} onClick={() => navigator.clipboard?.writeText(pkg.caption ?? `${pkg.title}\n\n${pkg.body}${pkg.tags?.length ? '\n\n' + pkg.tags.map((t) => `#${t}`).join(' ') : ''}`)}>{pkg.caption ? '复制英文正文' : '复制全文'}</button></>}
       </div>}
-      {content && ready && <AgentPublish key={content.id + it.channel} cid={content.id} channel={it.channel} />}
+      {content && ready && !busy && <AgentPublish key={content.id + it.channel} cid={content.id} channel={it.channel} />}
       {msg && <span className="banner small">{msg}</span>}
     </div>
   )

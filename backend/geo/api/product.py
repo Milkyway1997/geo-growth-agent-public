@@ -2266,7 +2266,9 @@ def agent_publish_abandon(cid: uuid.UUID, body: AbandonAttempt) -> dict:
 
 
 @router.get("/content/{cid}/agent-publish")
-def agent_publish_status(cid: uuid.UUID, channel_key: str) -> dict:
+def agent_publish_status(
+    cid: uuid.UUID, channel_key: str, review_account: uuid.UUID | None = None
+) -> dict:
     from geo.publish import agent as A
     from geo.publish.targets import WriteRefused
     from geo.storage.models import ContentItem, Publication
@@ -2288,7 +2290,9 @@ def agent_publish_status(cid: uuid.UUID, channel_key: str) -> dict:
             if account.status != "active" or job.get("status") == "running":
                 continue
             try:
-                previews[str(account.id)] = A.approval(s, item, channel_key, account.id)
+                previews[str(account.id)] = A.approval(
+                    s, item, channel_key, account.id, review=review_account == account.id
+                )
             except (A.AgentPublishError, WriteRefused) as exc:
                 previews[str(account.id)] = {"error": _agent_msg(str(exc))}
         return {

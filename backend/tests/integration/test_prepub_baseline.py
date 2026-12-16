@@ -129,6 +129,21 @@ def test_ready_content_gets_pre_publication_baseline_and_d7_enters_learning(monk
         from geo.observations.retest import _learning_exclusions
 
         after = s.get(Run, d7.run_id)
+        from geo.storage.models import PublishOperation
+
+        click = PublishOperation(
+            publication_id=pub.id,
+            kind="agent",
+            phase="committing",
+            target_version=1,
+            expected_outcome={"mode": "submit"},
+        )
+        s.add(click)
+        s.flush()
+        assert "unconfirmed_submit_time" in _learning_exclusions(s, d7, pre, after, d7.comparison)
+        click.expected_outcome = {"mode": "draft"}
+        s.flush()
+        assert not _learning_exclusions(s, d7, pre, after, d7.comparison)
         snapshot = dict(pre.snapshot)
         for change, reason in [
             ({"action_id": "other"}, "prepub_action_mismatch"),

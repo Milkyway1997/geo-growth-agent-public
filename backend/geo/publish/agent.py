@@ -963,12 +963,22 @@ def _fingerprint(s: Session, expected: dict, item: ContentItem, channel: str) ->
     return hashlib.sha256(data.encode()).hexdigest()
 
 
-def approval(s: Session, item: ContentItem, channel: str, account_id=None) -> dict:
+def approval(s: Session, item: ContentItem, channel: str, account_id=None, *, review=False) -> dict:
     """页面预览、入队和执行时都核对同一内容、账号、提交模式和操作。"""
     acc = _account(s, item, channel, account_id)
     _, _, material, expected = _prepare(s, item, channel, acc)
     _allowed(s, item, material["ver"], acc)
-    return {"identity": _fingerprint(s, expected, item, channel), "mode": expected["mode"]}
+    # Only an explicit review of this account returns draft text. Never return file paths.
+    preview = {"identity": _fingerprint(s, expected, item, channel), "mode": expected["mode"]}
+    if review:
+        images = item.brief["packages"][channel].get("images") or []
+        preview["material"] = {
+            "title": material["title"],
+            "text": material["text"],
+            "tags": material["tags"],
+            "asset_ids": [str(im["asset_id"]) for im in images],
+        }
+    return preview
 
 
 def expected_identity(s: Session, item: ContentItem, channel: str, account_id=None) -> str:
