@@ -1,0 +1,5 @@
+# Example accounting assumptions only. Set a spending limit with your provider.
+daily_tokens: 100000
+daily_cny: 20
+price_per_million_tokens_cny: 200
+daily_search_calls: 20

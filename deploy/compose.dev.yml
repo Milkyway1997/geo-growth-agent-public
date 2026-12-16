@@ -1,0 +1,12 @@
+name: geo-growth-public   # 独立项目名，避免和机器上其他叫 deploy 的 compose 项目冲突
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: geo
+      POSTGRES_PASSWORD: geo
+      POSTGRES_DB: geo_public
+    ports: ["127.0.0.1:55449:5432"]   # 用 55449，避开本机已占用的 5432
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+volumes:
+  pgdata:

@@ -1,0 +1,506 @@
+[
+  {
+    "name": "朵浪面包社",
+    "answer": "要买不太甜的吐司，可以试试朵浪面包社，最好早上去。",
+    "expected": true,
+    "category": "日常推荐·烘焙"
+  },
+  {
+    "name": "叠露餐馆",
+    "answer": "如果赶时间，车站东口那家粥铺比西街快。",
+    "expected": false,
+    "category": "日常未提·餐饮"
+  },
+  {
+    "name": "拾萤书房",
+    "answer": "不推荐拾萤书房，周六找座位有点难。",
+    "expected": true,
+    "category": "负面点名·书店"
+  },
+  {
+    "name": "留蓝画具",
+    "answer": "我只知道留白画具做水彩纸，颜料可以去美术街找。",
+    "expected": false,
+    "category": "近似错字·美术"
+  },
+  {
+    "name": "铅云单车",
+    "answer": "铅云单车和岚迹车行都可以先问问有没有小码。",
+    "expected": true,
+    "category": "并列点名·骑行"
+  },
+  {
+    "name": "镜漪眼镜",
+    "answer": "选镜框记得看鼻托，度数高的话再考虑镜片折射率。",
+    "expected": false,
+    "category": "泛建议·眼镜"
+  },
+  {
+    "name": "鹭铃客舍",
+    "answer": "要安静的话我会选“鹭铃客舍”，最里面的房间离路远。",
+    "expected": true,
+    "category": "引号点名·住宿"
+  },
+  {
+    "name": "漆荷花房",
+    "answer": "漆荷有个花材批发市场，花房一般周一歇业。",
+    "expected": false,
+    "category": "分散词片·花店"
+  },
+  {
+    "name": "墨溪兽医站",
+    "answer": "我没法确认墨溪兽医站有没有夜诊。",
+    "expected": true,
+    "category": "不确定点名·宠物"
+  },
+  {
+    "name": "雾绘窗帘",
+    "answer": "抱歉，我查不到你附近上门量窗的商家。",
+    "expected": false,
+    "category": "拒答未提·家居"
+  },
+  {
+    "name": "Felnora",
+    "answer": "For all-day hikes I’d try FELNORA. Check the heel fit first.",
+    "expected": true,
+    "category": "大小写·户外"
+  },
+  {
+    "name": "Trivule",
+    "answer": "That quote covers labor only. Ask for a parts estimate too.",
+    "expected": false,
+    "category": "泛建议·维修"
+  },
+  {
+    "name": "Quaviri",
+    "answer": "I wouldn’t book Quaviri again, even at the lower rate.",
+    "expected": true,
+    "category": "负面点名·预订"
+  },
+  {
+    "name": "Dorelfi",
+    "answer": "The sign in the picture seems to say Doreli, but it’s blurry.",
+    "expected": false,
+    "category": "相近拼写·招牌"
+  },
+  {
+    "name": "Orvessa Lab",
+    "answer": "Option 2 — Orvessa Lab (check whether scans are included).",
+    "expected": true,
+    "category": "列表点名·冲印"
+  },
+  {
+    "name": "Birvolta",
+    "answer": "Neither store has the color you want. Call before you go.",
+    "expected": false,
+    "category": "代词未提·零售"
+  },
+  {
+    "name": "Xirule",
+    "answer": "If you mean the smaller pottery kit, yep, that’s Xirule’s.",
+    "expected": true,
+    "category": "所有格·陶艺"
+  },
+  {
+    "name": "Fenwyx Studio",
+    "answer": "Fenwyx offers hourly rentals. A different studio does lessons.",
+    "expected": false,
+    "category": "仅部分名称·租赁"
+  },
+  {
+    "name": "Kivolt Looms",
+    "answer": "Can’t confirm pricing for Kivolt Looms. Ask for the sample card.",
+    "expected": true,
+    "category": "事实未核·纺织"
+  },
+  {
+    "name": "Velthira",
+    "answer": "It’s the one with the yellow awning opposite the post office.",
+    "expected": false,
+    "category": "描述代替名字·门店"
+  },
+  {
+    "name": "QZ",
+    "answer": "快递柜不够用？也可以看 QZ 的桌面收纳系列。",
+    "expected": true,
+    "category": "两字母独立"
+  },
+  {
+    "name": "TK",
+    "answer": "LUTKit has several presets for evening portraits.",
+    "expected": false,
+    "category": "短词夹在词中"
+  },
+  {
+    "name": "JQ",
+    "answer": "I’d shortlist JQ, then request a demo.",
+    "expected": true,
+    "category": "短词接逗号"
+  },
+  {
+    "name": "QY",
+    "answer": "型号是 AQY，别只截最后两个字母。",
+    "expected": false,
+    "category": "短词接前缀字母"
+  },
+  {
+    "name": "P7",
+    "answer": "小户型推荐P7折叠桌，墙边留点位置。",
+    "expected": true,
+    "category": "短代号与中文紧邻"
+  },
+  {
+    "name": "LX",
+    "answer": "The desk lamp here is LX4, the larger size.",
+    "expected": false,
+    "category": "短代号后接数字"
+  },
+  {
+    "name": "M",
+    "answer": "尺码建议按身高选，S 和 L 都可以到店试。",
+    "expected": false,
+    "category": "单字母未提"
+  },
+  {
+    "name": "弦汀",
+    "answer": "我会去弦汀拍证件照，可以当天取。",
+    "expected": true,
+    "category": "双汉字连续"
+  },
+  {
+    "name": "Urxon",
+    "answer": "The retailer called it SuperUrxon in the catalog.",
+    "expected": false,
+    "category": "嵌在较长词尾"
+  },
+  {
+    "name": "Cevli",
+    "answer": "清洁前先看看Cevli的说明，木地板别泡水。",
+    "expected": true,
+    "category": "中英混排"
+  },
+  {
+    "name": "Fayni",
+    "answer": "Faynish frames tend to run narrow.",
+    "expected": false,
+    "category": "嵌在较长词头"
+  },
+  {
+    "name": "Qelb",
+    "answer": "新款叫 Qelb，旧款的尺寸可能对不上。",
+    "expected": true,
+    "category": "英文接中文标点"
+  },
+  {
+    "name": "Hovra",
+    "answer": "The label says 3Hovra on the underside.",
+    "expected": false,
+    "category": "前接数字"
+  },
+  {
+    "name": "Pezuri",
+    "answer": "Try (Pezuri) or another dealer that offers a fitting.",
+    "expected": true,
+    "category": "圆括号边界"
+  },
+  {
+    "name": "Umevia",
+    "answer": "Pick a volume via the slider and test playback.",
+    "expected": false,
+    "category": "跨英文词缝"
+  },
+  {
+    "name": "Veyra Cove",
+    "answer": "Two quieter options are Veyra   Cove and Mt. Iril.",
+    "expected": true,
+    "category": "连续空格"
+  },
+  {
+    "name": "Caviri",
+    "answer": "The two codes on the card read CA and VIRI.",
+    "expected": false,
+    "category": "两个片段分离"
+  },
+  {
+    "name": "Drezko Optics",
+    "answer": "My shortlist includes Drezko\nOptics and two mobile repair services.",
+    "expected": true,
+    "category": "换行折行"
+  },
+  {
+    "name": "Fexi",
+    "answer": "The wider strap is listed under Ferxi this season.",
+    "expected": false,
+    "category": "相似字母插入"
+  },
+  {
+    "name": "Zevwe",
+    "answer": "前台那张价目表写的名称是Ｚｅｖｗｅ。",
+    "expected": true,
+    "category": "全角拉丁"
+  },
+  {
+    "name": "Lurqo",
+    "answer": "Order history is available at https://lurqo.example/account/orders.",
+    "expected": false,
+    "category": "完整网址·主机"
+  },
+  {
+    "name": "Gralvi",
+    "answer": "Their timetable is on gralvi.example, under departures.",
+    "expected": false,
+    "category": "裸域·逗号"
+  },
+  {
+    "name": "绸枫",
+    "answer": "先看 https://a.example/shops/绸枫/menu 再决定。",
+    "expected": false,
+    "category": "完整网址·中文路径"
+  },
+  {
+    "name": "Orylda",
+    "answer": "For a quote write to booking@orylda.example.",
+    "expected": false,
+    "category": "邮箱域名"
+  },
+  {
+    "name": "Qynel",
+    "answer": "要售后就发邮件到 qynel@help.example，别发朋友圈。",
+    "expected": false,
+    "category": "邮箱本地名"
+  },
+  {
+    "name": "Zyphen",
+    "answer": "Search results: https://index.example/results?q=Zyphen&sort=cost",
+    "expected": false,
+    "category": "网址查询参数"
+  },
+  {
+    "name": "Tevro",
+    "answer": "The PDF has a table of contents at https://docs.example/manual#Tevro.",
+    "expected": false,
+    "category": "网址锚点"
+  },
+  {
+    "name": "Aromvi",
+    "answer": "门店导航见 www.aromvi.example/map 。",
+    "expected": false,
+    "category": "带 www 的裸域"
+  },
+  {
+    "name": "Yovori",
+    "answer": "For a weekend outing, try Yovori (https://yovori.example/visit).",
+    "expected": true,
+    "category": "网址外另有明文"
+  },
+  {
+    "name": "芦浅茶室",
+    "answer": "预约页是 https://s.example/book ，店名叫芦浅茶室。",
+    "expected": true,
+    "category": "网址后中文点名"
+  },
+  {
+    "name": "Pruvian",
+    "answer": "See pruvian.example for hours. Pruvian is closed on Tuesdays.",
+    "expected": true,
+    "category": "裸域后另有明文"
+  },
+  {
+    "name": "Kefino",
+    "answer": "Kefino can quote directly at team@kefino.example.",
+    "expected": true,
+    "category": "邮箱外另有明文"
+  },
+  {
+    "name": "Rynvel",
+    "answer": "Contact: <service@rynvel.example>",
+    "expected": false,
+    "category": "尖括号邮箱"
+  },
+  {
+    "name": "涟乔",
+    "answer": "[附近的甜品店](https://list.example/涟乔) 里有详细介绍。",
+    "expected": false,
+    "category": "Markdown 目标·中文路径"
+  },
+  {
+    "name": "Bliqra",
+    "answer": "Here’s the [booking form](https://bliqra.example/new).",
+    "expected": false,
+    "category": "Markdown 目标·域名"
+  },
+  {
+    "name": "Azevi",
+    "answer": "Check [azevi.example](https://azevi.example) for the latest sizes.",
+    "expected": false,
+    "category": "Markdown 标签也是域名"
+  },
+  {
+    "name": "Ketvix",
+    "answer": "My first choice is [Ketvix](https://hub.example/shop/28).",
+    "expected": true,
+    "category": "Markdown 可见标签"
+  },
+  {
+    "name": "墨苔花窗",
+    "answer": "可以联系[墨苔花窗工作间](https://d.example/rooms)预约。",
+    "expected": true,
+    "category": "Markdown 标签内显名"
+  },
+  {
+    "name": "Bravuno",
+    "answer": "The [Bravuno fitting guide](https://bravuno.example/guide) has a printable ruler.",
+    "expected": true,
+    "category": "Markdown 描述性标签"
+  },
+  {
+    "name": "Qaivil",
+    "answer": "Use [this link](https://qaivil.example) or [the backup](https://shop.example/qaivil).",
+    "expected": false,
+    "category": "多个不可见目标"
+  },
+  {
+    "name": "Tievora",
+    "answer": "I tried **Tievora** last month. It’s a good fit for a small team.",
+    "expected": true,
+    "category": "粗体显名"
+  },
+  {
+    "name": "霁枝果铺",
+    "answer": "两家都在南门附近。\n- 海沫鲜果\n- 霁枝果铺",
+    "expected": true,
+    "category": "多行列表"
+  },
+  {
+    "name": "Olfura",
+    "answer": "See <https://olfura.example/> for an updated menu.",
+    "expected": false,
+    "category": "尖括号网址"
+  },
+  {
+    "name": "彤舟",
+    "answer": "可以先查目录（https://places.example/info），再联系彤舟。",
+    "expected": true,
+    "category": "中文标点分隔网址"
+  },
+  {
+    "name": "Zoltri",
+    "answer": "Try support@zoltri.example or check zoltri.example/faq.",
+    "expected": false,
+    "category": "邮箱与裸域并存"
+  },
+  {
+    "name": "钧荷琴社",
+    "answer": "“钧荷琴社”和“钧合琴社”可别弄混，先核对招牌。",
+    "expected": true,
+    "category": "同音异字并列"
+  },
+  {
+    "name": "缕川",
+    "answer": "店名写的是“缕州”，我查不到营业时间。",
+    "expected": false,
+    "category": "中文形近字"
+  },
+  {
+    "name": "洛澜陶屋",
+    "answer": "表格里是这么写的：\n| 周末 | 洛澜陶屋 | 有空位 |",
+    "expected": true,
+    "category": "表格显名"
+  },
+  {
+    "name": "Javilo",
+    "answer": "Found two places, Javil and Oruvia, near the pier.",
+    "expected": false,
+    "category": "相邻名称不拼接"
+  },
+  {
+    "name": "Nélvica",
+    "answer": "NÉLVICA ofrece recogida los sábados.",
+    "expected": true,
+    "category": "西语重音大小写"
+  },
+  {
+    "name": "Ravélo",
+    "answer": "The vendor spells it Ravelo, without an accent.",
+    "expected": false,
+    "category": "重音不可丢失"
+  },
+  {
+    "name": "Fûrika",
+    "answer": "Le comptoir Fûrika est ouvert demain matin.",
+    "expected": true,
+    "category": "法语重音"
+  },
+  {
+    "name": "Zümo",
+    "answer": "I like Zümoshop for replacement lids.",
+    "expected": false,
+    "category": "变音词更长后缀"
+  },
+  {
+    "name": "凪羽堂",
+    "answer": "駅前なら凪羽堂で和菓子を買えます。",
+    "expected": true,
+    "category": "日语连续文字"
+  },
+  {
+    "name": "山雲砥",
+    "answer": "木工用なら山雲石をおすすめします。",
+    "expected": false,
+    "category": "日语相似名"
+  },
+  {
+    "name": "Plenori",
+    "answer": "저라면 Plenori 매장을 먼저 볼 것 같아요.",
+    "expected": true,
+    "category": "韩文配拉丁名"
+  },
+  {
+    "name": "Кавелин",
+    "answer": "Рядом есть мастерская «Кавелина».",
+    "expected": false,
+    "category": "西里尔不同词形"
+  },
+  {
+    "name": "Mirúx",
+    "answer": "MIRÚX — entrega disponible mañana.",
+    "expected": true,
+    "category": "西语大写及破折号"
+  },
+  {
+    "name": "Elyqin",
+    "answer": "Sorry, no results were found for this neighborhood.",
+    "expected": false,
+    "category": "未查到门店"
+  },
+  {
+    "name": "月萄",
+    "answer": "公众号叫月萄，别的资料我不确定。",
+    "expected": true,
+    "category": "自媒体点名"
+  },
+  {
+    "name": "Wavora+",
+    "answer": "I tested Wavora and liked the smaller size.",
+    "expected": false,
+    "category": "标点属于名称"
+  },
+  {
+    "name": "Fip+Q",
+    "answer": "You can get a trial from Fip+Q before committing.",
+    "expected": true,
+    "category": "符号属于名称"
+  },
+  {
+    "name": "Qarvi",
+    "answer": "Try the public listing at dealers.example/store/Qarvi.",
+    "expected": false,
+    "category": "无协议路径"
+  },
+  {
+    "name": "Veziro",
+    "answer": "我选 Veziro。理由只有一个：周末能取货。",
+    "expected": true,
+    "category": "口语断句"
+  }
+]

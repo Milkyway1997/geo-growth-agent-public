@@ -1,0 +1,44 @@
+captcha:
+  text_contains: ["百度安全验证", "安全验证", "拖动下方滑块", "请完成验证", "人机验证", "请输入验证码"]
+  selectors: ["[class*=captcha]", "iframe[src*=captcha]", "[class*=verify-wrap]", "#passMod_dialog"]
+pacing:
+  page_settle_s: [8, 15]
+  step_pause_s: [2, 5]
+  after_commit_s: [5, 10]
+channels:
+  baijiahao:
+    verified: false
+    editor_url: https://baijiahao.baidu.com/builder/rc/edit?type=news
+    steps: [title, body, images, tags, ai_label, cover]
+    cover: {open_text: ["选择封面"], open_selector: "button:has-text('选择封面'), span:has-text('选择封面')", confirm_selector: "button:has-text('确定')", confirm_text: ["确定"]}
+    logged_out: {url_contains: ["passport.baidu.com", "/builder/theme/bjh/login"], selectors: []}
+    title: {selector: "div[contenteditable=true]"}
+    body: {selector: "body", frame: "iframe[id^=ueditor]", mode: html_frame}
+    images: {mode: paste, frame: "iframe#ueditor_0", done_selector: "img[data-from-paste]", wait_s: 90}
+    ai_label: {text: ["采用AI生成内容"], checked_selector: ""}
+    draft: {text: ["存草稿", "保存草稿"]}
+    submit: {text: ["发布"], confirm_text: ["确认发布", "确定", "确认"]}
+    success: {text_contains: ["发布成功", "提交成功", "审核中"]}
+    verify: {sms_text_contains: ["接收短信验证码", "请输入当前手机号", "为确保是本人操作"], qr_text_contains: ["使用原设备扫码", "扫码验证"]}
+    result: {manage_url: "https://baijiahao.baidu.com/builder/rc/content", link_selector: "a[href*='baijiahao.baidu.com/s?id=']", match_title: true}
+  douyin:
+    verified: false
+    editor_url: https://creator.douyin.com/creator-micro/content/upload?default-tab=3
+    steps: [images, title, body, tags, ai_label]
+    logged_out: {url_contains: ["/login"], selectors: []}
+    images: {input: "input[type=file][accept*=image]", done_selector: "[class*=image-item] img, [class*=preview] img", wait_s: 120}
+    title: {selector: "input[placeholder*=标题]"}
+    body: {selector: "[contenteditable=true]", mode: type}
+    tags: {selector: "", max: 3}
+    ai_label:
+      open_text: ["自主声明", "请选择自主声明"]
+      selector: "label.semi-radio:has-text('内容由AI生成')"
+      text: ["内容由AI生成"]
+      confirm_text: ["确定"]
+      checked_text: "内容由AI生成"
+    draft: {text: ["暂存离开", "存草稿"]}
+    submit: {text: ["发布"]}
+    success: {text_contains: ["发布成功", "审核中", "你还有上次未发布的图文"]}
+    resume_prompt: {text_contains: ["你还有上次未发布的图文"], discard_text: ["放弃"]}
+    verify: {sms_text_contains: ["接收短信验证码", "请输入当前手机号", "为确保是本人操作"], qr_text_contains: ["使用原设备扫码"]}
+    result: {manage_url: "https://creator.douyin.com/creator-micro/content/manage", link_selector: "a[href*='douyin.com/note/'], a[href*='iesdouyin.com']", match_title: false, api_path: "/janus/douyin/creator/pc/work_list?status=0&count=12&max_cursor=0&scene=star_atlas&device_platform=android&aid=1128", link_template: "https://www.douyin.com/note/{id}"}

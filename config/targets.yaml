@@ -1,0 +1,41 @@
+targets:
+  test_cms:
+    name: 自建测试 CMS
+    environment: test
+    kind: cms_api
+    base_url: http://127.0.0.1:8129
+    base_url_env: GEO_TEST_CMS_URL
+    production_write_enabled: false
+    declaration:
+      requirement_status: required
+      basis_ref: 测试 CMS 渠道要求：AI 生成内容须使用平台声明控件
+      method: platform_api
+  subject_official:
+    name: 对象官网（只读抓取/审计）
+    environment: production
+    kind: read_only
+    base_url: ""
+    base_url_env: GEO_SUBJECT_WEBSITE
+    production_write_enabled: false
+    declaration:
+      requirement_status: not_required
+      basis_ref: 官网仅抓取/审计，不做写入
+      method: none
+  baijiahao_agent:
+    name: 百家号副账号（Agent 发布）
+    environment: production
+    kind: browser_agent
+    channel: baijiahao
+    base_url: https://baijiahao.baidu.com
+    production_write_enabled: false
+    submit_enabled: false
+    declaration: {requirement_status: required, basis_ref: "发布前人工核对平台声明要求", method: platform_ai_label}
+  douyin_agent:
+    name: 抖音副账号（Agent 发布）
+    environment: production
+    kind: browser_agent
+    channel: douyin
+    base_url: https://creator.douyin.com
+    production_write_enabled: false
+    submit_enabled: false
+    declaration: {requirement_status: required, basis_ref: "发布前人工核对平台声明要求", method: platform_ai_label}

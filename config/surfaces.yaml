@@ -1,0 +1,131 @@
+surfaces:
+  openai_api:
+    name: OpenAI API · 无联网
+    kind: api
+    track: api_answer
+    profile: api_openai
+    route: answer_api_openai
+    text_only: true
+  chatgpt_manual: {name: ChatGPT · 真人, kind: manual, track: consumer, profile: manual_chatgpt, verified: true}
+  claude_api:
+    name: Claude API · 无联网
+    kind: api
+    track: api_answer
+    profile: api_anthropic
+    route: answer_api_anthropic
+    text_only: true
+  claude_manual: {name: Claude · 真人, kind: manual, track: consumer, profile: manual_claude, verified: true}
+  gemini_api:
+    name: Gemini API · 无联网
+    kind: api
+    track: api_answer
+    profile: api_gemini
+    route: answer_api_gemini
+    text_only: true
+  gemini_manual: {name: Gemini · 真人, kind: manual, track: consumer, profile: manual_gemini, verified: true}
+  grok_api:
+    name: Grok API · 无联网
+    kind: api
+    track: api_answer
+    profile: api_xai
+    route: answer_api_xai
+    text_only: true
+  grok_manual: {name: Grok · 真人, kind: manual, track: consumer, profile: manual_grok, verified: true}
+  doubao_web:
+    name: 豆包网页版
+    profile: doubao
+    url: https://www.doubao.com/chat/
+    verified: false
+    logged_out: {button_text: ["登录"], url_contains: ["region-ban", "/login"]}
+    account: {selector: "div.flex.h-52", regex: '^(?:用户\d+|[A-Za-z0-9_.-]{2,20})$'}
+    input: "[contenteditable=true]"
+    submit: enter
+    new_chat_text: ["新对话"]
+    generating: "[aria-label*=停止], button:has-text(\"停止\")"
+    answer: "[class*=md-box-root]"
+    done: ""
+    captcha: {text_contains: ["请选择所有符合", "拖动下方滑块", "请完成验证", "安全验证", "人机验证"],
+              selectors: ["[class*=captcha]", "iframe[src*=captcha]", "[class*=verify-wrap]"]}
+    finish_signal: stability
+    stability_s: 15
+    regenerate: "[aria-label*=重新生成]"
+    regenerate_text: ["重新生成"]
+    sources: {open_text: ["搜索 ", "参考 "], container: "", item: "a[href^=http]", total_regex: "参考\\s*(\\d+)\\s*篇资料"}
+    no_sources_means_none: false
+  deepseek_web:
+    name: DeepSeek 网页版
+    profile: deepseek
+    url: https://chat.deepseek.com/
+    verified: false
+    logged_out: {button_text: ["登录", "Log in"], url_contains: ["sign_in"]}
+    input: "textarea"
+    submit: enter
+    new_chat_text: ["开启新对话", "新对话"]
+    generating: ""
+    answer: "[class*=assistant-message-main-content]"
+    done: "[aria-label=朗读]"
+    captcha: {text_contains: ["请完成安全验证", "拖动滑块", "人机验证"], selectors: ["[class*=captcha]", "iframe[src*=captcha]"]}
+    finish_signal: done_marker
+    stability_s: 12
+    regenerate: "[aria-label*=重新生成]"
+    regenerate_text: []
+    sources: {open_text: ["搜索到"], container: "", item: "a[href^=http]", total_regex: "搜索到\\s*(\\d+)\\s*个网页"}
+    no_sources_means_none: false
+  deepseek_api:
+    name: DeepSeek API 联网
+    kind: api
+    track: api_answer
+    profile: api_deepseek
+    route: answer_api_deepseek
+    tools: [{type: deepseek_web_search}]
+    verified: true
+  doubao_manual: {name: 豆包 App（真人提问）, kind: manual, track: consumer, profile: manual_doubao, verified: true}
+  yuanbao_manual: {name: 元宝（真人提问）, kind: manual, track: consumer, profile: manual_yuanbao, verified: true}
+  qwen_manual: {name: 千问 App（真人提问）, kind: manual, track: consumer, profile: manual_qwen, verified: true}
+  deepseek_manual: {name: DeepSeek App（真人提问）, kind: manual, track: consumer, profile: manual_deepseek, verified: true}
+  wenxin_manual: {name: 文心助手（真人提问）, kind: manual, track: consumer, profile: manual_wenxin, verified: true}
+
+pacing:
+  defaults:
+    page_settle_s: [30, 75]
+    new_chat_settle_s: [4, 10]
+    typing_chunk_chars: [2, 6]
+    typing_char_delay_ms: [110, 260]
+    typing_pause_s: [0.8, 2.5]
+    before_submit_s: [1.5, 4.0]
+    min_interval_s: [240, 600]
+    max_per_session: 2
+    session_rest_s: [7200, 14400]
+    daily_cap: 6
+    active_hours: ["09:30", "21:30"]
+    dedupe_window_h: 72
+    max_attempts: 1
+    regenerate_on_refusal: 1
+    refusals_before_cooldown: 1
+    cooldown_after_refusal_s: 21600
+    cooldown_after_captcha_s: 43200
+    captchas_before_hold: 2
+  qwen_web:
+    min_interval_s: [300, 720]
+    daily_cap: 5
+  doubao_web:
+    daily_cap: 4
+  deepseek_api: &api_limits
+    page_settle_s: 0
+    new_chat_settle_s: 0
+    min_interval_s: [2, 5]
+    max_per_session: 100000
+    session_rest_s: 0
+    daily_cap: 400
+    active_hours: ["00:00", "24:00"]
+    dedupe_window_h: 0
+    max_attempts: 2
+    regenerate_on_refusal: 0
+    refusals_before_cooldown: 100000
+  deepseek_web:
+    daily_cap: 4
+    disabled_reason: "自动采样已停用，请使用人工采样或官方 API"
+  openai_api: *api_limits
+  claude_api: *api_limits
+  gemini_api: *api_limits
+  grok_api: *api_limits

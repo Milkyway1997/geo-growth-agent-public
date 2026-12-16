@@ -1,0 +1,130 @@
+"""离线可测的配对核心。先求同版本、同入口、同配置的共同有效单元，再归并到问题。"""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+
+from geo.metrics.core import SampleRecord, known_mention
+
+VERSION = "paired-2"
+
+
+def _key(r: SampleRecord) -> tuple:
+    return (
+        r.prompt_revision_id,
+        r.surface_key,
+        r.connection_id,
+        r.config_id,
+        r.replicate_index,
+        r.observed_model,
+        r.observed_search,
+        r.observed_region,
+        r.judge_version,
+    )
+
+
+def _cells(rows: list[SampleRecord], ids: set[str], surface: str) -> dict:
+    cells = {}
+    for r in rows:
+        if r.prompt_revision_id not in ids or r.surface_key != surface:
+            continue
+        k = _key(r)
+        # Duplicated identifiers have no deterministic experimental pairing.
+        cells[k] = (
+            r.mention if k not in cells and r.intent_group != "brand" and known_mention(r) else None
+        )
+    return cells
+
+
+def matched_panel(
+    baseline: list[SampleRecord], retest: list[SampleRecord], revisions: set[str], surface: str
+) -> dict:
+    a = _cells(baseline, revisions, surface)
+    b = _cells(retest, revisions, surface)
+    pairs = defaultdict(list)
+    for key in a.keys() & b.keys():
+        if a[key] is not None and b[key] is not None:
+            pairs[key[0]].append((a[key], b[key]))
+    # A revision remains one unit, even if a platform was asked several times.
+    transitions = {}
+    room = 0
+    before = after = paired_cells = 0
+    for revision in sorted(revisions):
+        obs = pairs[revision]
+        if not obs:
+            transitions[revision] = "unknown"
+            continue
+        n0, n1 = sum(x for x, _ in obs), sum(y for _, y in obs)
+        before += n0
+        after += n1
+        paired_cells += len(obs)
+        room += n0 == 0
+        transitions[revision] = (
+            "improved" if not n0 and n1 else "worsened" if n0 and not n1 else "same"
+        )
+
+    counts = Counter(transitions.values())
+    known = len(revisions) - counts["unknown"]
+    # Include wholly missing revisions. A configuration change leaves two
+    # unpaired keys, never a known improvement or a negative response.
+    union = a.keys() | b.keys()
+    eligible = len(union) + len(revisions - {k[0] for k in union})
+    summary = {
+        "eligible_n": eligible,
+        "known_n": paired_cells,
+        "unknown_n": eligible - paired_cells,
+    }
+    return {
+        "paired_known": known,
+        "room_to_improve": room,
+        "improved": counts["improved"],
+        "worsened": counts["worsened"],
+        "unknown_pairs": counts["unknown"],
+        "transitions": transitions,
+        "baseline": {**summary, "positive_n": before},
+        "retest": {**summary, "positive_n": after},
+        "net_change": (counts["improved"] - counts["worsened"]) / known if known else None,
+    }
+
+
+def contrast(baseline, retest, treated: set[str], control: set[str], surfaces: set[str]) -> dict:
+    strata = {}
+    for key in sorted(surfaces):
+        t = matched_panel(baseline, retest, treated, key)
+        c = matched_panel(baseline, retest, control, key)
+        # A descriptive difference of changes. Parallel trends and lack of
+        # spillovers cannot be established from these two measurements.
+        delta = None
+        if t["net_change"] is not None and c["net_change"] is not None and not treated & control:
+            delta = t["net_change"] - c["net_change"]
+        strata[key] = {"treated": t, "control": c, "difference_in_changes": delta}
+
+    if len(strata) == 1:
+        single = next(iter(strata.values()))
+        main, ctrl = single["treated"], single["control"]
+    else:
+        # Scalar legacy fields cannot express multiple populations.
+        main = matched_panel([], [], treated, "")
+        ctrl = matched_panel([], [], control, "")
+    return {
+        "version": VERSION,
+        "surfaces": sorted(surfaces),
+        "by_surface": strata,
+        "baseline": main["baseline"],
+        "retest": main["retest"],
+        "paired": {
+            **{
+                k: main[k]
+                for k in (
+                    "paired_known",
+                    "room_to_improve",
+                    "improved",
+                    "worsened",
+                    "unknown_pairs",
+                )
+            },
+            "control_room": ctrl["room_to_improve"],
+            "control_improved": ctrl["improved"],
+            "control_worsened": ctrl["worsened"],
+        },
+    }

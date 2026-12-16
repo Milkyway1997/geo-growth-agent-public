@@ -1,0 +1,47 @@
+business_types:
+  local_consumer: 本地消费（门店、录音棚、咖啡馆、餐饮、教培等）
+  b2b_service: 企业服务（工程、软件、制造等面向企业客户）
+  online_retail: 线上零售（自有品牌电商、产品）
+channels:
+  tiktok: {name: TikTok, category: shortvideo, domains: [tiktok.com], access: manual, weight: {local_consumer: 0.5, b2b_service: 0.2, online_retail: 0.6}}
+  instagram: {name: Instagram, category: social, domains: [instagram.com], access: manual, weight: {local_consumer: 0.5, b2b_service: 0.2, online_retail: 0.6}}
+  x: {name: X, category: social, domains: [x.com, twitter.com], access: manual, weight: {local_consumer: 0.2, b2b_service: 0.5, online_retail: 0.3}}
+  amap:        {name: 高德地图,   category: map,        domains: [amap.com, gaode.com, autonavi.com], access: manual, weight: {local_consumer: 1.0, b2b_service: 0.4, online_retail: 0.1}}
+  baidu_map:   {name: 百度地图,   category: map,        domains: [map.baidu.com], access: manual, weight: {local_consumer: 1.0, b2b_service: 0.4, online_retail: 0.1}}
+  tencent_map: {name: 腾讯地图,   category: map,        domains: [map.qq.com], access: manual, weight: {local_consumer: 0.6, b2b_service: 0.2, online_retail: 0.0}}
+  dianping:    {name: 大众点评,   category: review,     domains: [dianping.com], access: manual, weight: {local_consumer: 1.0, b2b_service: 0.2, online_retail: 0.1}}
+  meituan:     {name: 美团,       category: review,     domains: [meituan.com], access: manual, weight: {local_consumer: 0.9, b2b_service: 0.1, online_retail: 0.1}}
+  xiaohongshu: {name: 小红书,     category: review,     domains: [xiaohongshu.com, xhslink.com], access: manual, weight: {local_consumer: 0.8, b2b_service: 0.1, online_retail: 0.7}}
+  ctrip:       {name: 携程/马蜂窝/旅游, category: review, domains: [ctrip.com, mafengwo.cn, trip.com, klook.cn], access: manual, weight: {local_consumer: 0.3, b2b_service: 0.0, online_retail: 0.0}}
+  eleme:       {name: 饿了么,     category: delivery,   domains: [ele.me], access: manual, weight: {local_consumer: 0.4, b2b_service: 0.0, online_retail: 0.0}}
+  douyin:      {name: 抖音,       category: shortvideo, domains: [douyin.com, iesdouyin.com], access: manual, weight: {local_consumer: 0.8, b2b_service: 0.4, online_retail: 0.8}}
+  kuaishou:    {name: 快手,       category: shortvideo, domains: [kuaishou.com], access: manual, weight: {local_consumer: 0.4, b2b_service: 0.2, online_retail: 0.4}}
+  bilibili:    {name: 哔哩哔哩,   category: shortvideo, domains: [bilibili.com], access: manual, weight: {local_consumer: 0.4, b2b_service: 0.2, online_retail: 0.3}}
+  weibo:       {name: 微博,       category: social,     domains: [weibo.com, weibo.cn], access: manual, weight: {local_consumer: 0.4, b2b_service: 0.3, online_retail: 0.4}}
+  wechat:      {name: 微信公众号, category: social,     domains: [mp.weixin.qq.com], access: manual, weight: {local_consumer: 0.6, b2b_service: 0.6, online_retail: 0.5}}
+  zhihu:       {name: 知乎,       category: social,     domains: [zhihu.com], access: manual, weight: {local_consumer: 0.3, b2b_service: 0.6, online_retail: 0.4}}
+  baike:       {name: 百度百科,   category: encyclopedia, domains: [baike.baidu.com, baike.sogou.com], access: manual, weight: {local_consumer: 0.5, b2b_service: 0.7, online_retail: 0.5}}
+  corpinfo:    {name: 企业信息(爱企查/企查查/天眼查/启信宝), category: corp_info, domains: [aiqicha.baidu.com, aiqicha.com, qcc.com, tianyancha.com, qixin.com, shuidi.cn], access: manual, weight: {local_consumer: 0.2, b2b_service: 1.0, online_retail: 0.3}}
+  baijiahao:   {name: 百家号,     category: news,      domains: [baijiahao.baidu.com], access: manual, weight: {local_consumer: 0.4, b2b_service: 0.6, online_retail: 0.4}}
+  toutiao:     {name: 头条号,     category: news,      domains: [toutiao.com], access: manual, weight: {local_consumer: 0.4, b2b_service: 0.5, online_retail: 0.4}}
+  sohu:        {name: 搜狐号,     category: news,      domains: [sohu.com], access: manual, weight: {local_consumer: 0.3, b2b_service: 0.6, online_retail: 0.3}}
+  netease:     {name: 网易号,     category: news,      domains: [163.com], access: manual, weight: {local_consumer: 0.3, b2b_service: 0.4, online_retail: 0.3}}
+  news:        {name: 其他新闻/自媒体, category: news, action: earned, domains: [sina.com.cn, sina.cn, ifeng.com, qq.com, meipian.cn, bjd.com.cn, tingtingfm.com, thepaper.cn], access: ai_citation, weight: {local_consumer: 0.2, b2b_service: 0.4, online_retail: 0.2}}
+  blog:        {name: 技术/博客社区, category: blog,   domains: [cnblogs.com, csdn.net, jianshu.com, juejin.cn], access: manual, weight: {local_consumer: 0.1, b2b_service: 0.5, online_retail: 0.1}}
+  gov_procure: {name: 政府采购/招标公示, category: public_notice, domains: [ccgp.gov.cn, ggzyfw.beijing.gov.cn, ggzy.gov.cn], access: ai_citation, weight: {local_consumer: 0.0, b2b_service: 0.5, online_retail: 0.0}}
+  shenma:      {name: 神马/UC 搜索聚合页, category: aggregator, domains: [sm.cn], access: ai_citation, weight: {local_consumer: 0.0, b2b_service: 0.0, online_retail: 0.0}}
+  baidu_app:   {name: 百度 App 聚合页, category: aggregator, domains: [mbd.baidu.com], access: ai_citation, weight: {local_consumer: 0.0, b2b_service: 0.0, online_retail: 0.0}}
+  map360:      {name: 360地图,    category: map,        domains: [map.360.cn], access: manual, weight: {local_consumer: 0.7, b2b_service: 0.4, online_retail: 0.1}}
+  mapbar:      {name: 图吧,       category: map,        domains: [mapbar.com], access: manual, weight: {local_consumer: 0.5, b2b_service: 0.2, online_retail: 0.0}}
+  dianhua:     {name: 电话邦,     category: directory,  domains: [dianhua.cn], access: manual, weight: {local_consumer: 0.6, b2b_service: 0.5, online_retail: 0.1}}
+  city8:       {name: 城市吧,     category: directory,  domains: [city8.com], access: manual, weight: {local_consumer: 0.5, b2b_service: 0.3, online_retail: 0.0}}
+  bus8684:     {name: 8684,       category: directory,  domains: [8684.cn, 8684.com.cn], access: manual, weight: {local_consumer: 0.4, b2b_service: 0.1, online_retail: 0.0}}
+  liebiao:     {name: 列表网/顺企网等分类目录, category: directory, domains: [liebiao.com, 11467.com, b2b168.com, jdzj.com, trustexporter.com, huangye88.com], access: manual, weight: {local_consumer: 0.3, b2b_service: 0.6, online_retail: 0.2}}
+  gov_site:    {name: 政府/街道网站, category: public_notice, domains: [gov.cn], access: ai_citation, weight: {local_consumer: 0.0, b2b_service: 0.2, online_retail: 0.0}}
+  jd:          {name: 京东,       category: ecommerce,  domains: [jd.com, jd.hk], access: manual, weight: {local_consumer: 0.1, b2b_service: 0.3, online_retail: 1.0}}
+  tmall:       {name: 天猫/淘宝,  category: ecommerce,  domains: [tmall.com, taobao.com], access: manual, weight: {local_consumer: 0.1, b2b_service: 0.3, online_retail: 1.0}}
+  pdd:         {name: 拼多多,     category: ecommerce,  domains: [pinduoduo.com, yangkeduo.com], access: manual, weight: {local_consumer: 0.0, b2b_service: 0.1, online_retail: 0.7}}
+  alibaba1688: {name: 1688,       category: ecommerce,  domains: [1688.com], access: manual, weight: {local_consumer: 0.0, b2b_service: 0.6, online_retail: 0.5}}
+action_kinds: {map: listing, review: listing, delivery: listing, directory: listing, encyclopedia: listing, corp_info: listing, ecommerce: listing,
+               shortvideo: publish, social: publish, news: publish, blog: publish, public_notice: earned, aggregator: none}
+category_names: {directory: 目录/黄页, blog: 博客社区, public_notice: 政府采购/公示, aggregator: 搜索聚合页（无法直接发布，反映被抓取的底层内容）, map: 地图, review: 点评/种草, delivery: 外卖, shortvideo: 短视频, social: 社交/内容, encyclopedia: 百科, corp_info: 企业信息, news: 新闻/自媒体, ecommerce: 电商}

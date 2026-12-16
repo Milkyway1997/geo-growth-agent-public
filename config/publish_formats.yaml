@@ -1,0 +1,48 @@
+formats:
+  wechat:      {name: 微信公众号, title_max: 64, body_min: 600, body_max: 5000, style: "资讯/科普长文，小标题分段，语气克制专业，不夸大", min_images: 1, tags: false, allow_links: false}
+  xiaohongshu: {name: 小红书,     title_max: 20, body_min: 150, body_max: 1000, style: "笔记体，第一人称经验口吻但不得编造亲身经历，分点，口语化，结尾可带 3-5 个话题标签", min_images: 2, tags: true, allow_links: false, cta: "想了解档期或预约，欢迎在评论区留言或私信；到店前请先私信确认。"}
+  bilibili:    {name: B站专栏,    title_max: 40, body_min: 500, body_max: 4000, style: "专栏文章，条理清晰，可有小标题，轻松但信息密度高", min_images: 1, tags: true, allow_links: false}
+  douyin:      {name: 抖音图文,   title_max: 20, body_min: 80,  body_max: 600,  style: "图文短文案，开头一句抓住问题，分点列出，口语", min_images: 2, tags: true, allow_links: false, cta: "想了解档期或预约到店，欢迎在评论区留言或私信；到店前请先私信确认。"}
+  zhihu:       {name: 知乎,       title_max: 50, body_min: 500, body_max: 5000, style: "回答/文章体，先给结论再展开依据，克制", min_images: 0, tags: false, allow_links: false}
+  baijiahao:   {name: 百家号,     title_max: 30, body_min: 800, body_max: 4000, style: "资讯/科普文章，结论清晰，客观语气，小标题分段，不带电话/微信/二维码", min_images: 2, tags: false, allow_links: false, cta: "想了解档期或到店信息，可在高德地图或美团搜索“{search_name}”，也可在本账号留言咨询。"}
+  toutiao:     {name: 头条号,     title_max: 30, body_min: 600, body_max: 3000, style: "资讯/问答体文章，开头直接回答问题，分点说明，客观", min_images: 1, tags: false, allow_links: false}
+  sohu:        {name: 搜狐号,     title_max: 40, body_min: 800, body_max: 4000, style: "资讯/科普文章，客观语气，信息密度高", min_images: 1, tags: false, allow_links: false, cta: "想了解档期或到店信息，可在高德地图或美团搜索“{search_name}”，也可在本账号留言咨询。"}
+  weibo:       {name: 微博,       title_max: 30, body_min: 100, body_max: 1500, style: "微博长文/短帖：第一句点明场景和地点（区/街道/地标），口语、信息具体，可带 1–3 个话题（#丰台#），不写电话/微信/二维码", min_images: 1, tags: true, allow_links: false, cta: "想了解档期或到店信息，可在高德地图或美团搜索“{search_name}”，也可在本账号留言咨询。"}
+  # Editorial limits include spaces and CTA. Titles are internal labels.
+  tiktok:
+    name: TikTok
+    locale: en
+    title_max: 60
+    body_min: 40
+    body_max: 600
+    min_images: 1
+    tags: false
+    allow_links: false
+    cta_address: false
+    cta: "Comment below with your questions."
+    style: "Write the title and photo caption in English. Start with one practical hook. Keep the CTA verbatim. No external contacts or hashtags."
+  instagram:
+    name: Instagram
+    locale: en
+    title_max: 60
+    body_min: 60
+    body_max: 1000
+    min_images: 1
+    tags: false
+    allow_links: false
+    cta_address: false
+    cta: "Send us a message here for details."
+    style: "Write the title and caption in English. Lead with a useful detail, use short paragraphs and end with the exact CTA. No external contacts or hashtags."
+  x:
+    name: X
+    locale: en
+    title_max: 60
+    body_min: 32
+    body_max: 240
+    min_images: 0
+    tags: false
+    allow_links: false
+    cta_address: false
+    cta: "Reply with questions."
+    style: "Write a short English label and a single standalone English post. ASCII only. Include spaces and the exact CTA in the limit. No hashtags, images or external contacts."
+    ascii_only: true

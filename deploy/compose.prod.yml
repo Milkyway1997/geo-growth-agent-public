@@ -1,0 +1,31 @@
+# IT 部署：一个应用容器 + PostgreSQL。凭据只通过 .env 注入，不进镜像、不进仓库。
+# 启动：在 deploy/.env 或 shell 环境里设置 PG_PASSWORD、GEO_API_TOKEN；根目录 .env 填模型 Key → docker compose -f deploy/compose.prod.yml up -d --build
+# 注意：任何 docker compose 命令都需要这两个变量（缺失会直接报错，属 fail-closed）；在 deploy/ 下放 .env 可被自动读取。
+name: geo-growth-public-prod
+services:
+  db:
+    image: postgres:17
+    environment: { POSTGRES_USER: geo, POSTGRES_PASSWORD: "${PG_PASSWORD:?set PG_PASSWORD}", POSTGRES_DB: geo_public }
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U geo"], interval: 5s, retries: 20 }
+    restart: unless-stopped
+  testcms:   # 自建测试 CMS（S4 验收目标，不是官网）；正式环境可不启用
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    command: ["sh", "-c", "uv run --no-dev uvicorn geo.testcms.app:app --host 0.0.0.0 --port 8100"]
+    environment: { TESTCMS_DB: /data/testcms.db }
+    volumes: ["cmsdata:/data"]
+    # Dockerfile 的 HEALTHCHECK 指向 app 的 /healthz，testcms 没有该路由；这里覆盖成它自己的探针
+    healthcheck: { test: ["CMD-SHELL", "curl -fs http://127.0.0.1:8100/api/articles >/dev/null || exit 1"], interval: 10s, timeout: 5s, retries: 6 }
+    restart: unless-stopped
+  app:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    depends_on: { db: { condition: service_healthy } }
+    env_file: ../.env
+    environment:
+      GEO_DATABASE_URL: "postgresql+psycopg://geo:${PG_PASSWORD}@db:5432/geo_public"
+      GEO_API_TOKEN: "${GEO_API_TOKEN:?set GEO_API_TOKEN}"
+      GEO_TEST_CMS_URL: http://testcms:8100
+    ports: ["127.0.0.1:8029:8000"]
+    volumes: ["profiles:/data/profiles", "runtime:/app/runtime", "../config:/app/config:ro"]
+    restart: unless-stopped
+volumes: { runtime: {}, pgdata: {}, profiles: {}, cmsdata: {} }

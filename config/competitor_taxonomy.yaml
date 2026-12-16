@@ -1,0 +1,57 @@
+# 竞品实体分类词典与规则（P1-6，2026-12-15）。
+# 读取时分类：原始 judgment.entities 不删不改；工具/平台/机构移出“同类商家”口径，保留在 excluded 并标“疑似，待核实”。
+# 改配置即可维护（GEO_COMPETITOR_TAXONOMY 可指向测试配置）；不需要改代码。
+version: taxonomy-v1
+
+categories:
+  service: {label: 同类服务商, counted: true}
+  tool: {label: 工具/软件/App（疑似工具，待核实）, counted: false}
+  institution: {label: 机构/出版社/院校（疑似非同类，待核实）, counted: false}
+  platform: {label: 平台/网站（疑似平台，待核实）, counted: false}
+  unknown: {label: 待核实, counted: true}
+
+# 明显平台/公用事业/管理单位：仍按停用词排除（不进竞品表；不是“工具型”）。
+# 注意：工具、App、小程序、出版社不放进停用词，避免静默删除。
+stopwords:
+  platform_names:
+    [小红书, 大众点评, 美团, 抖音, 微博, 知乎, 百度, 百度地图, 高德, 高德地图, 淘宝, 京东,
+     ChatGPT, OpenAI, Claude, Gemini, Grok, Instagram, TikTok, Twitter, 豆包, 千问, DeepSeek, B站, 哔哩哔哩, 微信, 公众号, 企查查, 天眼查, 爱企查, 58同城,
+     百度百科, 维基百科, 携程, 飞猪]
+  non_competitor_suffixes:
+    [网, 平台, 政府, 供电所, 供电公司, 供电服务中心, 管理局, 委员会, 医院, 学校, 大学, 中学, 小学]
+  non_competitor_any: [国家电网, 南方电网, 电网公司, 政府, 供电局]
+
+# 工具/机构词典；aliases 用于把不同写法合并为同一规范 key（如 LALAL.AI / Lalal AI）。
+dictionary:
+  lalalai:
+    display: LALAL.AI
+    category: tool
+    aliases: [LALAL.AI, Lalal AI, LALAL AI]
+    note: AI 人声/伴奏分离在线工具
+  vocalremover: {display: VocalRemover, category: tool, note: 在线人声/伴奏分离工具}
+  spleeter: {display: Spleeter, category: tool, note: 开源音轨分离工具}
+  phonicmind: {display: PhonicMind, category: tool}
+  uvr5: {display: UVR5, category: tool, note: 开源人声分离工具}
+  tuangzi_ai: {display: 团子AI, category: tool, aliases: [团子AI]}
+  houhou_banzou: {display: 吼吼伴奏, category: tool, aliases: [吼吼伴奏], note: 微信小程序/伴奏处理工具}
+  huawei_yinyuejia: {display: 华为音悦家App, category: tool, aliases: [华为音悦家App], note: 编曲/伴奏分析 App}
+  bnu_audio_press:
+    display: 北京师范大学音像电子出版社
+    category: institution
+    aliases: [北京师范大学音像电子出版社, 北京师范大学音像出版社]
+    note: 出版社；回答称其有录音棚，是否同类服务商待人工核实
+
+rules:
+  service_suffixes: [录音棚, 录音室, 工作室, 音乐教室, 琴行, 有限公司, 股份有限公司, 公司, 工程, 安装, studio, music studio]
+  service_contains: [music studio]
+  institution_suffixes: [出版社, 出版, 大学, 学院, 研究院, 研究所, 协会, 学会, 基金会]
+  tool_suffixes: [app, 小程序, 软件, 工具, 助手, 插件, 客户端, 网站, 在线]
+  tool_suspected_suffixes: [ai]
+  context_window: 60
+  context_tool_patterns:
+    [推荐工具, 适用工具, 在线网站, 在线工具, 微信小程序, 小程序, 开源工具, 编曲软件, 音频处理工具, 上传, 一键, 提取伴奏, 人声分离, 分轨, 插件]
+  context_service_patterns: [录音棚, 录音室, 工作室, 地址, 位于, 预约, 到店, 营业, 档期, 人均, 门店]
+  context_institution_patterns: [出版社, 出版, 教材, 音像, 图书]
+
+# 人工覆盖（最高优先级）：已确认可承接录音服务的机构可改为 service；误判可改回。
+overrides: {}
