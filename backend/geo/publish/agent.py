@@ -145,9 +145,12 @@ _STATE_JS = """(spec) => {
       return Boolean((el?.value ?? el?.innerText ?? '').trim());
     } catch (e) { return true; }
   };
+  const prompt = ((spec.resume_prompt || {}).text_contains || []).some(t => text.includes(t));
+  const draftParts = [filled(spec.title) && 'title', filled(spec.body) && 'body', prompt && 'resume_prompt']
+    .filter(Boolean);
   return {
-    existing_draft: filled(spec.title) || filled(spec.body)
-      || ((spec.resume_prompt || {}).text_contains || []).some(t => text.includes(t)),
+    existing_draft: draftParts.length > 0,
+    draft_parts: draftParts,
     captcha: (cap.text_contains || []).some(t => text.includes(t)) || (cap.selectors || []).some(x => q(x).some(vis)),
     logged_out: (lo.url_contains || []).some(t => location.href.includes(t)) || (lo.selectors || []).some(x => q(x).some(vis)),
     verify_sms: (ver.sms_text_contains || []).some(t => text.includes(t)),
@@ -164,7 +167,91 @@ def _state(sess, spec: dict) -> dict:
     return sess.call(lambda p: p.evaluate(_STATE_JS, spec))
 
 
-_MATCH_JS = r"""([spec, title, body, count, requireLabel]) => {
+# One DOM predicate for the initial inspection and the pre-submit check.
+# An ambiguous control returns null, so a retry cannot toggle an arbitrary option.
+_LABEL_CHECKED_FN = r"""(spec) => {
+  const lab = typeof spec === 'string' ? {checked_label: spec} : spec.ai_label || {};
+  const norm = s => (s || '').replace(/[\s\u200b-\u200d\ufeff]+/gu, '');
+  const shown = el => el && el.getClientRects().length > 0
+    && getComputedStyle(el).visibility === 'visible' && !el.closest('[hidden],[aria-hidden=true]');
+  const controls = 'input[type=checkbox],input[type=radio],[role=checkbox],[role=radio]';
+  const state = (el, fallback) => {
+    if (el.indeterminate || el.matches('[aria-checked]:not([aria-checked=true])')) return false;
+    if (el.matches('input')) return el.checked || (!el.hasAttribute('aria-checked') && fallback);
+    return el.getAttribute('aria-checked') === 'true' || fallback;
+  };
+  if (lab.checked_selector) {
+    const markers = [...document.querySelectorAll(lab.checked_selector)].filter(shown);
+    if (markers.length !== 1) return markers.length ? null : false;
+    const el = markers[0];
+    const options = [...el.querySelectorAll(controls)];
+    if (el.matches(controls)) options.push(el);
+    if (options.length > 1) return null;
+    if (el.hasAttribute('aria-checked') && !state(el, false)) return false;
+    return !options.length || state(options[0], false);
+  }
+  if (lab.checked_label) {
+    const goal = norm(lab.checked_label);
+    if (!goal) return null;
+    // Evaluate whole options. A matching span inside a longer negative label
+    // cannot supply the declaration, even if its neighbouring option is checked.
+    const roots = new Set(document.querySelectorAll('label,[role=checkbox]'));
+    for (const input of document.querySelectorAll('input[type=checkbox]')) {
+      if (!input.labels.length && !input.closest('[role=checkbox]')) roots.add(input.parentElement);
+    }
+    const matches = [];
+    for (const box of roots) {
+      if (!shown(box)) continue;
+      const text = norm(box.innerText).replace(/[（(]了解(?:详情|更多)[）)]$/u, '');
+      if (!text.includes(goal)) continue;
+      const nodes = [...box.querySelectorAll(controls)];
+      if (box.matches(controls)) nodes.push(box);
+      if (box.htmlFor) {
+        if (!box.control || nodes.length) return null;
+        nodes.push(box.control);
+      }
+      if (nodes.length > 1) return null;
+      const node = nodes[0] || box;
+      if (node.matches('input:not([type=checkbox]),[role=radio]')) return null;
+      const marked = [box, ...box.querySelectorAll('[class]')].some(el =>
+        shown(el) && [...el.classList].some(c => /(^|[-_])checkbox(?:[-_]wrapper)?[-_]checked$/i.test(c)));
+      if (!shown(node) && !marked) return null;
+      if (node.indeterminate || box.matches('[aria-checked=mixed]')) return null;
+      if (box.matches('[aria-checked=false]') && (marked || node.checked)) return null;
+      const checked = state(node, marked);
+      if (text !== goal) {
+        if (checked) return null;
+        continue;
+      }
+      matches.push(checked);
+    }
+    return matches.length === 1 ? matches[0] : null;
+  }
+  const goal = norm(lab.checked_text);
+  if (!goal) return false;
+  // A post-selection badge must be separate from the article or an open picker.
+  const fields = [spec.title, spec.body].filter(f => f?.selector && !f.frame)
+    .map(f => document.querySelector(f.selector)).filter(Boolean);
+  const hits = [...document.querySelectorAll('span,div,p,em,strong,small')].filter(el =>
+    shown(el) && norm(el.innerText) === goal && !el.closest(
+      'label,[contenteditable],[role=checkbox],[role=radio],[role=option],[role=dialog]')
+    && !el.querySelector(controls) && !fields.some(field => field.contains(el) || el.contains(field)));
+  const leaves = hits.filter(el => !hits.some(other => other !== el && el.contains(other)));
+  if (leaves.length !== 1) return leaves.length ? null : false;
+  const parent = leaves[0].parentElement;
+  if (parent !== document.body) {
+    return !parent.querySelector(controls) && norm(parent.innerText) === goal ? true : null;
+  }
+  const [before, after] = norm(parent.innerText).split(goal);
+  return !/(?:未|未选择|未勾选|不|没有|并非|非|否认|取消)$/.test(before) && !/^[？?]|^[：:](?:否|未|不)/.test(after);
+}"""
+
+# detail=false 只回布尔；detail=true 回不一致的部分与长度/张数（不含表单内容）。
+_MATCH_JS = (
+    r"""([spec, title, body, count, requireLabel, detail]) => {
+  const labelChecked = """
+    + _LABEL_CHECKED_FN
+    + r""";
   const norm = text => (text || '').replace(/[\u200b-\u200d\ufeff]+/gu, '').replace(/\s+/gu, ' ').trim();
   const doc = cfg => cfg.frame ? document.querySelector(cfg.frame)?.contentDocument : document;
   const read = cfg => {
@@ -172,26 +259,61 @@ _MATCH_JS = r"""([spec, title, body, count, requireLabel]) => {
     return norm(el?.value ?? el?.innerText);
   };
   try {
-    if (!norm(title) || !norm(body) || read(spec.title) !== norm(title)
-        || read(spec.body) !== norm(body)) return false;
     const images = spec.images || {};
-    if (count && (!images.done_selector
-        || doc(images)?.querySelectorAll(images.done_selector).length !== count)) return false;
-    if (!requireLabel) return true;
-    const label = spec.ai_label || {};
-    if (label.checked_selector) {
-      const el = document.querySelector(label.checked_selector);
-      return Boolean(el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
-    }
-    return Boolean(label.checked_text && document.body.innerText.includes(label.checked_text));
-  } catch (e) { return false; }
+    const t = read(spec.title), b = read(spec.body);
+    const seen = count && images.done_selector
+      ? doc(images)?.querySelectorAll(images.done_selector).length ?? -1 : count;
+    const parts = {
+      title: Boolean(norm(title)) && t === norm(title),
+      body: Boolean(norm(body)) && b === norm(body),
+      images: !count || (Boolean(images.done_selector) && seen === count),
+      label: !requireLabel || labelChecked(spec) === true,
+    };
+    if (!detail) return Object.values(parts).every(Boolean);
+    return {
+      failed: Object.keys(parts).filter(k => !parts[k]),
+      title_len: [norm(title).length, t.length],
+      body_len: [norm(body).length, b.length],
+      images: [count, seen],
+    };
+  } catch (e) { return detail ? {failed: ['error']} : false; }
 }"""
+)
 
 
 def _matches(sess, spec: dict, material: dict, require_label: bool) -> bool:
     """编辑器内核对，仅取布尔结果。图片张数不能代替逐图内容核验。"""
-    args = [spec, material["title"], material["text"], len(material["files"]), require_label]
+    args = [spec, material["title"], material["text"], len(material["files"]), require_label, False]
     return sess.call(lambda page: page.evaluate(_MATCH_JS, args)) is True
+
+
+def _mismatch(sess, spec: dict, material: dict, require_label: bool) -> dict:
+    """核对没过时说明哪一项不一致（标题/正文/图片/声明）与长度、张数，便于真人在窗口里定位。"""
+    args = [spec, material["title"], material["text"], len(material["files"]), require_label, True]
+    try:
+        r = sess.call(lambda page: page.evaluate(_MATCH_JS, args))
+    except Exception:  # noqa: BLE001 — 诊断信息取不到不影响“已暂停、未提交”的结论
+        return {}
+    if not isinstance(r, dict):
+        return {}
+    return _safe_mismatch(r)
+
+
+def _safe_mismatch(r: dict) -> dict:
+    out = {}
+    if isinstance(r.get("failed"), list):
+        out["failed"] = [
+            k for k in ("title", "body", "images", "label", "error") if k in r["failed"]
+        ]
+    for key in ("title_len", "body_len", "images"):
+        pair = r.get(key)
+        if (
+            isinstance(pair, list)
+            and len(pair) == 2
+            and all(type(n) is int and -1 <= n <= 10_000_000 for n in pair)
+        ):
+            out[key] = pair
+    return out
 
 
 def _blocked(st: dict) -> str | None:
@@ -380,33 +502,41 @@ def _tags(sess, spec, tags: list[str]):
     return {"ok": True, "n": min(len(tags), int(tg.get("max", 5)))}
 
 
+def _label_check(lab: dict) -> bool:
+    """声明是否配置了可核对的勾选态（选择器、勾选后出现的文字，或按选项文字找复选框）。"""
+    return bool(lab.get("checked_selector") or lab.get("checked_text") or lab.get("checked_label"))
+
+
 def _ai_label(sess, spec):
     lab = spec.get("ai_label") or {}
 
-    def is_checked() -> bool:
-        if lab.get("checked_selector") and sess.call(
-            lambda p: p.locator(lab["checked_selector"]).count() > 0
-        ):
-            return True
-        return bool(
-            lab.get("checked_text")
-            and sess.call(lambda p: lab["checked_text"] in (p.inner_text("body") or ""))
-        )
+    def is_checked() -> bool | None:
+        return sess.call(lambda p: p.evaluate(_LABEL_CHECKED_FN, spec))
 
-    # 有些平台要先进“声明”弹层再选单选项（如抖音：自主声明 → 内容由AI生成 → 确定）。
-    if (lab.get("checked_selector") or lab.get("checked_text")) and is_checked():
-        return {"ok": True, "already": True}
+    if _label_check(lab):
+        checked = is_checked()
+        if checked is None:
+            return {"ok": False, "stage": "ambiguous"}
+        if checked is True:
+            return {"ok": True, "already": True}
     if lab.get("open_text") and not _click(sess, lab.get("open_selector"), lab["open_text"]):
         return {"ok": False, "stage": "open"}
     if lab.get("open_text"):
         _pause()
     ok = _click(sess, lab.get("selector"), lab.get("text"))
     if ok and lab.get("confirm_text"):
-        _click(sess, lab.get("confirm_selector"), lab["confirm_text"])
+        if not _click(sess, lab.get("confirm_selector"), lab["confirm_text"]):
+            return {"ok": False, "stage": "confirm"}
         _pause()
-    verified = (
-        is_checked() if (lab.get("checked_selector") or lab.get("checked_text")) else bool(ok)
-    )
+    verified = bool(ok)
+    if ok and _label_check(lab):
+        # 组件勾选态可能晚一拍才写进 DOM：最多等 3 秒。
+        verified = False
+        for _ in range(6):
+            if is_checked():
+                verified = True
+                break
+            time.sleep(0.5)
     return {"ok": bool(ok and verified), "clicked": bool(ok), "verified": bool(verified)}
 
 
@@ -575,10 +705,7 @@ def _prepare(s: Session, item: ContentItem, channel: str, acc: ChannelAccount) -
         required.add("images")
     if acc.declaration_status == "required":
         label = spec.get("ai_label") or {}
-        if (
-            not (label.get("checked_selector") or label.get("checked_text"))
-            or "ai_label" not in order
-        ):
+        if not _label_check(label) or "ai_label" not in order:
             raise AgentPublishError("ai_label_unconfigured：必须配置并执行平台 AI 声明")
         required.add("ai_label")
     if not required.issubset(order) or len(order) != len(set(order)):
@@ -640,7 +767,7 @@ def _latest_op(s: Session, pub: Publication) -> PublishOperation | None:
     return s.scalar(
         select(PublishOperation)
         .where(PublishOperation.publication_id == pub.id, PublishOperation.kind == "agent")
-        .order_by(PublishOperation.created_at.desc())
+        .order_by(PublishOperation.created_at.desc(), PublishOperation.id.desc())
         .limit(1)
     )
 
@@ -729,16 +856,123 @@ def _account(s: Session, item: ContentItem, channel: str, account_id) -> Channel
     return acc
 
 
-def _fingerprint(expected: dict, item: ContentItem) -> str:
-    return hashlib.sha256(json.dumps([expected, item.status], sort_keys=True).encode()).hexdigest()
+_OWNER_CODES = {
+    "browser_not_enabled",
+    "declaration_unknown",
+    "no_secondary_account",
+    "unverified_skill",
+}
 
 
-def expected_identity(s: Session, item: ContentItem, channel: str, account_id=None) -> str:
-    """API 排队前冻结本次请求的身份。摘要仅在后台任务闭包中传递。"""
+def preflight(s: Session, item: ContentItem, channel: str) -> dict | None:
+    """不开浏览器的 Agent 发布前自检（与真正发布时的第一道检查相同）。
+
+    渠道没有 Agent 技能或写入开关没开时返回 None（走半自动发布，不算 Agent 阻塞）；
+    否则返回 {"ok": True} 或 {"ok": False, "code": 停止原因, "owner": 是否需负责人处理}。
+    """
+    try:
+        spec_for(channel, fresh=True)
+        t = target_for(channel)
+        assert_writable(t)
+    except (AgentPublishError, WriteRefused):
+        return None
+    try:
+        expected_identity(s, item, channel)
+    except AgentPublishError as e:
+        code = str(e).split("：", 1)[0]
+        return {"ok": False, "code": code, "owner": code in _OWNER_CODES}
+    except WriteRefused:
+        return None
+    return {"ok": True}
+
+
+def pending_attempt(s: Session, item: ContentItem, channel: str) -> dict | None:
+    """这篇在这个渠道是否有停下等人处理、还没点发布的 Agent 尝试（给“需要人做的事”用）。"""
+    pub = s.scalar(
+        select(Publication).where(Publication.item_id == item.id, Publication.target_key == channel)
+    )
+    if pub is None or pub.remote_url or pub.verification == "passed":
+        return None
+    op = _latest_op(s, pub)
+    if op is None or op.status not in _PENDING:
+        return None
+    r = op.result or {}
+    return {
+        "status": op.status,
+        "phase": op.phase,
+        "reason": r.get("reason"),
+        "clicked": op.phase in _CLICKED,
+    }
+
+
+def abandoned_placeholder(s: Session, pub: Publication) -> bool:
+    """Only an explicitly abandoned, unclicked attempt allows a fresh start."""
+    if pub.remote_url or pub.verification == "passed":
+        return False
+    last = _latest_op(s, pub)
+    return bool(
+        last
+        and last.status == "failed"
+        and last.phase not in _CLICKED
+        and (last.result or {}).get("reason") == "abandoned_by_user"
+    )
+
+
+def abandon_attempt(
+    s: Session, item: ContentItem, channel: str, *, operation_id: uuid.UUID | None = None
+) -> dict:
+    """真人核对窗口后放弃一次还没点发布/存草稿的尝试。
+
+    只放弃未点击的意图：编辑器里留下的半成品不会被系统沿用（下次打开仍会因 existing_draft 停下，
+    由真人清空）。点过提交的尝试结果未知，只能核对回执，不能放弃。
+    """
+    pub = s.scalar(
+        select(Publication).where(Publication.item_id == item.id, Publication.target_key == channel)
+    )
+    if pub is None:
+        raise AgentPublishError("nothing_pending：没有未完成的尝试")
+    with _exclusive(f"item:{item.id}:{channel}"):
+        s.refresh(pub, with_for_update=True)
+        op = _latest_op(s, pub)
+        if op is not None:
+            s.refresh(op, with_for_update=True)
+        if op is None or op.status not in _PENDING:
+            raise AgentPublishError("nothing_pending：没有未完成的尝试")
+        if operation_id is not None and op.id != operation_id:
+            raise AgentPublishError("attempt_changed：尝试已更新，请刷新后核对")
+        if pub.remote_url or pub.verification == "passed" or op.phase in _CLICKED:
+            raise AgentPublishError("already_clicked：已点过发布/存草稿，只能核对回执")
+        op.status = "failed"
+        op.result = {**(op.result or {}), "last": "abandoned", "reason": "abandoned_by_user"}
+        op.finished_at = datetime.now(UTC)
+        s.commit()
+        return {"status": "abandoned", "operation_id": str(op.id), "phase": op.phase}
+
+
+def _fingerprint(s: Session, expected: dict, item: ContentItem, channel: str) -> str:
+    """Bind the preview to the last attempt as well as the reviewed materials."""
+    pub = s.scalar(
+        select(Publication)
+        .where(Publication.item_id == item.id, Publication.target_key == channel)
+        .execution_options(populate_existing=True)
+    )
+    op = _latest_op(s, pub) if pub else None
+    last = [str(op.id), op.status, op.phase] if op else None
+    receipt = [str(pub.id), *_receipt(pub)] if pub else None
+    data = json.dumps([expected, item.status, last, receipt], sort_keys=True, default=str)
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+def approval(s: Session, item: ContentItem, channel: str, account_id=None) -> dict:
+    """页面预览、入队和执行时都核对同一内容、账号、提交模式和操作。"""
     acc = _account(s, item, channel, account_id)
     _, _, material, expected = _prepare(s, item, channel, acc)
     _allowed(s, item, material["ver"], acc)
-    return _fingerprint(expected, item)
+    return {"identity": _fingerprint(s, expected, item, channel), "mode": expected["mode"]}
+
+
+def expected_identity(s: Session, item: ContentItem, channel: str, account_id=None) -> str:
+    return approval(s, item, channel, account_id)["identity"]
 
 
 def agent_publish(
@@ -775,7 +1009,9 @@ def _publish_locked(
 
     s.expire_all()
     spec, t, m, expected = _prepare(s, item, channel, acc)
-    if expected_identity is not None and expected_identity != _fingerprint(expected, item):
+    if expected_identity is not None and expected_identity != _fingerprint(
+        s, expected, item, channel
+    ):
         raise AgentPublishError("queue_changed：排队期间账号、内容或授权已变化，请重新核对")
     mode = expected["mode"]
     pub = s.scalar(
@@ -850,6 +1086,11 @@ def _publish_locked(
         _allowed(s, item, material["ver"], acc)
         if committing:
             op.phase = "committing"
+            if mode == "submit":
+                op.result = {
+                    **(op.result or {}),
+                    "submit_started_at": datetime.now(UTC).isoformat(),
+                }
         s.commit()
 
     def stop(status: str, reason: str | None = None, **kw) -> dict:
@@ -881,7 +1122,15 @@ def _publish_locked(
             return stop("paused", b)
         if st.get("existing_draft") or st.get("uploaded"):
             op.phase = "open"
-            return stop("paused", "existing_draft")
+            fields = st.get("draft_parts")
+            parts = [
+                k
+                for k in ("title", "body", "resume_prompt")
+                if isinstance(fields, list) and k in fields
+            ]
+            if st.get("uploaded"):
+                parts.append("images")
+            return stop("paused", "existing_draft", draft_parts=parts)
         # 步骤顺序可按平台配置：抖音图文必须先上传图片，标题/正文编辑器才出现（2026-12-15 实测）。
         step_fns = {
             "title": lambda: _fill_title(sess, spec, m["title"]),
@@ -916,11 +1165,26 @@ def _publish_locked(
         check_editor()
         if b := _blocked(_state(sess, spec)):
             return stop("paused", b)
-        if not _matches(sess, spec, m, acc.declaration_status == "required"):
-            return stop("paused", "editor_mismatch")
+        require_label = acc.declaration_status == "required"
+        prior_phase = op.phase
+
+        def pause_mismatch():
+            # No click was attempted. Keep this operation resumable.
+            op.phase = prior_phase
+            return stop(
+                "paused",
+                "editor_mismatch",
+                mismatch=_mismatch(sess, spec, m, require_label),
+            )
+
+        if not _matches(sess, spec, m, require_label):
+            return pause_mismatch()
         revalidate(committing=True)
         btn = spec["submit" if mode == "submit" else "draft"]
         check_editor()
+        # The page may have re-rendered while the intent was being committed.
+        if not _matches(sess, spec, m, require_label):
+            return pause_mismatch()
         if not _click(sess, btn.get("selector"), btn.get("text")):
             op.phase = "ai_label"  # 按钮没点到：远端没变化，可安全重试
             return stop("failed", f"{mode}_button_not_found")
@@ -973,6 +1237,13 @@ def _publish_locked(
     declared = label.get("ok") is True and not label.get("skipped")
     if acc.declaration_status == "required" and not declared:
         return stop("needs_verification", "declaration_unconfirmed")
+    submitted = (op.result or {}).get("submit_started_at")
+    try:
+        when = datetime.fromisoformat(submitted) if submitted else None
+    except (TypeError, ValueError):
+        when = None
+    if when is not None and (when.tzinfo is None or not op.created_at <= when <= datetime.now(UTC)):
+        when = None
     try:
         record_publication(
             s,
@@ -986,7 +1257,12 @@ def _publish_locked(
             mode="agent",
             violations=[],
             fetchers=fetchers,
-            extra={"agent": AGENT_VERSION, "operation_id": str(op.id)},
+            published_at=when,
+            extra={
+                "agent": AGENT_VERSION,
+                "operation_id": str(op.id),
+                "submit_time_known": when is not None,
+            },
             check_domain=t.environment == "production",
         )
     except ManualPublishError:

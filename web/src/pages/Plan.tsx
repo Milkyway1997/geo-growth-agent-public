@@ -9,7 +9,7 @@ type Attr = { surface: string | null; reference_surface: string | null; surfaces
 type PlanItem = { family_id: string; label: string; channel: string; account_missing: boolean; accounts: string[]; need: number; p_mention: number; known_n: number; fit: number; fit_evidence: [number, number]; effect_mean: number; effect_weight?: number; effect_basis: { uplift?: number; treated: [number, number]; control: [number, number] | string; learned: boolean }; control_family_id: string | null; action_id?: string }
 type Plan = { id: string; week: string; version: string; items: PlanItem[]; controls: { family_id: string; label: string; paired_with: string }[]; basis: { subject_remaining?: number; subject_weekly_cap?: number; reference_surface?: string | null; account_missing: boolean; capacity: Record<string, number>; no_current_data?: string; unused_capacity?: { channels: Record<string, number>; candidates: number; as_controls: number; excluded: { not_publishable: number; no_data: number; in_control: number }; why: string } | null; channel_effect: Record<string, { expected_uplift: number; treated: number[]; control: number[] }>; held_controls: string[]; recently_published: string[]; competitor_channels?: { answers: number; used: boolean; share: Record<string, number> }; winnable?: Record<string, number> }; created_at: string }
 type ComparisonGroup = { paired_known: number; improved: number; worsened: number; unknown_pairs: number }
-type LoopRow = { learning_eligible: boolean; learning_exclusions: string[]; by_surface: Record<string, { treated: ComparisonGroup; control: ComparisonGroup; difference_in_changes: number | null }>; retest_id: string; kind: string; status: string; due_at: string | null; action: string | null; channel: string | null; url: string | null; treated_n: number; control_n: number; surfaces?: string[] | null; replicates?: number | null; baseline_contaminated?: boolean; baseline_status?: string | null; paired: null | { room_to_improve: number; improved: number; worsened: number; unknown_pairs: number; control_room: number; control_improved: number; horizon_days: number } }
+type LoopRow = { learning_eligible: boolean; learning_exclusions: string[]; by_surface: Record<string, { treated: ComparisonGroup; control: ComparisonGroup; difference_in_changes: number | null }>; retest_id: string; kind: string; status: string; due_at: string | null; action: string | null; channel: string | null; url: string | null; treated_n: number; control_n: number; surfaces?: string[] | null; replicates?: number | null; baseline_contaminated?: boolean; baseline_status?: string | null; baseline_phase?: string | null; blocked?: string | null; waiting?: string | null; paired: null | { room_to_improve: number; improved: number; worsened: number; unknown_pairs: number; control_room: number; control_improved: number; horizon_days: number } }
 
 const CH: Record<string, string> = { tiktok: 'TikTok', instagram: 'Instagram', x: 'X', weibo: '微博', douyin: '抖音图文', baijiahao: '百家号', xiaohongshu: '小红书', bilibili: 'B站专栏', wechat: '微信公众号', zhihu: '知乎', toutiao: '头条号', sohu: '搜狐号' }
 const KIND: Record<string, string> = { immediate: '立即（链路验证）', d7: '7 天（主观察期）', d14: '14 天（持续性）', scheduled: '延后' }
@@ -20,7 +20,13 @@ const REASON: Record<string, string> = {
   baseline_cites_publication: '基线已出现本次链接', missing_timestamps: '缺少时间记录', baseline_after_publication: '基线晚于发布',
   outside_d7_window: '超出第 6 至 8 天窗口', inactive_evidence: '原始证据已失效', legacy_unreviewed: '历史结果待复核',
   subject_mismatch: '关联记录不属于当前对象',
+  stale_prepub_baseline: '基线距发布超过七天', prepub_action_mismatch: '基线对应其他行动',
+  prepub_content_mismatch: '基线未绑定本次内容版本和渠道', unconfirmed_submit_time: '缺少原始提交时间',
+  daily_budget: '本日额度已用完，次日续采', check_usage: '请核对调用用量与账本',
+  api_config_changed: '基线用的 API 测量配置已升级，新旧回答不能配对', baseline_requires_manual_or_unavailable: '基线只能真人采或平台不可用',
 }
+const RT_ST: Record<string, string> = { planned: '待复测', running: '采样中', done: '已完成' }
+const BASE_PHASE: Record<string, string> = { pre_publication: '发布前基线', post_publication: '发布后参照（仅诊断）' }
 function Comparison({ row }: { row: LoopRow }) {
   return <>
     {Object.entries(row.by_surface ?? {}).map(([key, comparison]) => (
@@ -46,6 +52,7 @@ type Account = { id: string; channel_key: string; handle: string; role: string; 
 const EMPTY_ACC = { channel_key: 'tiktok', handle: '', role: 'secondary', verified_entity: false, mode: 'semi', status: 'active', weekly_cap: 2, declaration_status: 'unknown', note: '' }
 const DECL: Record<string, string> = { unknown: '未核实（守卫会拦）', required: '需要标注 AI', not_required: '不需要标注' }
 const STATUS: Record<string, string> = { active: '可用', login_required: '登录失效', paused: '暂停' }
+const MODE: Record<string, string> = { semi: '半自动（人在平台点发布）', browser: '浏览器（Agent 发布）', api: '开放接口' }
 
 function Accounts({ subject }: { subject: Subject }) {
   const [rows, setRows] = useState<Account[]>([])
@@ -63,15 +70,16 @@ function Accounts({ subject }: { subject: Subject }) {
   return (
     <div className="card">
       <h3 style={{ marginTop: 0 }}>⓪ 内容渠道账号（副账号跑闭环）</h3>
-      <p className="small muted">只填公开账号名，不填密码/手机号。系统只跟踪<b>副账号</b>发布；主账号登记后只用于去重，守卫会拒绝用主账号发布。“AI 标注要求”需真人在平台创作后台核实后再改，未核实时守卫会拦。预热期（前 14 天）每周 ≤2 篇。</p>
-      {rows.length > 0 && <table><thead><tr><th>渠道</th><th>账号名</th><th>身份</th><th>状态</th><th>每周上限</th><th>AI 标注要求</th><th /></tr></thead>
-        <tbody>{rows.map((a) => <tr key={a.id}><td>{CH[a.channel_key] ?? a.channel_key}</td><td>{a.handle}</td><td>{a.role === 'main' ? <span className="tag no">主账号</span> : <span className="tag ok">副账号</span>}{a.verified_entity ? <span className="small muted"> 已认证</span> : null}</td><td>{STATUS[a.status] ?? a.status}</td><td>{a.weekly_cap}</td><td className="small">{DECL[a.declaration_status] ?? a.declaration_status}</td>
+      <p className="small muted">只填公开账号名，不填密码/手机号。系统只跟踪<b>副账号</b>发布；主账号登记后只用于去重，守卫会拒绝用主账号发布。“AI 标注要求”需真人在平台创作后台核实后再改，未核实时守卫会拦。“发布方式”选“浏览器”才允许 Agent 在该副账号的专用窗口里发布。预热期（前 14 天）每周 ≤2 篇。</p>
+      {rows.length > 0 && <table><thead><tr><th>渠道</th><th>账号名</th><th>身份</th><th>状态</th><th>发布方式</th><th>每周上限</th><th>AI 标注要求</th><th /></tr></thead>
+        <tbody>{rows.map((a) => <tr key={a.id}><td>{CH[a.channel_key] ?? a.channel_key}</td><td>{a.handle}</td><td>{a.role === 'main' ? <span className="tag no">主账号</span> : <span className="tag ok">副账号</span>}{a.verified_entity ? <span className="small muted"> 已认证</span> : null}</td><td>{STATUS[a.status] ?? a.status}</td><td className="small">{MODE[a.mode] ?? a.mode}</td><td>{a.weekly_cap}</td><td className="small">{DECL[a.declaration_status] ?? a.declaration_status}</td>
           <td><button className="btn ghost" onClick={() => setF({ channel_key: a.channel_key, handle: a.handle, role: a.role, verified_entity: a.verified_entity, mode: a.mode, status: a.status, weekly_cap: a.weekly_cap, declaration_status: a.declaration_status, note: a.note ?? '' })}>修改</button></td></tr>)}</tbody></table>}
       <div className="kv" style={{ flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
         <select value={f.channel_key} onChange={(e) => setF({ ...f, channel_key: e.target.value })}>{Object.entries(CH).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <input placeholder="公开账号名" value={f.handle} onChange={(e) => setF({ ...f, handle: e.target.value })} />
         <select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}><option value="secondary">副账号</option><option value="main">主账号（仅去重）</option></select>
         <select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        <select value={f.mode} title="Agent 发布只用“浏览器”方式的副账号（负责人授权后再选）" onChange={(e) => setF({ ...f, mode: e.target.value })}>{Object.entries(MODE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <select value={f.declaration_status} onChange={(e) => setF({ ...f, declaration_status: e.target.value })}>{Object.entries(DECL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <label className="small">每周上限 <input type="number" min={0} max={14} style={{ width: 56 }} value={f.weekly_cap} onChange={(e) => setF({ ...f, weekly_cap: Number(e.target.value) })} /></label>
         <label className="small"><input type="checkbox" checked={f.verified_entity} onChange={(e) => setF({ ...f, verified_entity: e.target.checked })} /> 已企业认证</label>
@@ -83,42 +91,65 @@ function Accounts({ subject }: { subject: Subject }) {
 }
 
 type AgentCh = { verified: boolean; editor_url: string; target: string | null; environment?: string; write_enabled: boolean; submit_enabled: boolean }
-type AgentSt = { job: { status?: string; error?: string | null; result?: { status: string; reason?: string | null; url?: string } }; operation: { status: string; phase: string; last: string | null; reason: string | null } | null; publication: { id?: string; verification: string; url: string | null; remote_state?: string } | null }
-const AGENT_ST: Record<string, string> = { done: '已发布并回读', draft_saved: '已存草稿（未提交）', paused: '已暂停，等真人处理', needs_verification: '已提交，待核对/回读未通过（不会重复提交）', failed: '失败', interrupted: '服务重启，任务中断，请重试', already_published: '该版本已发布过' }
-const AGENT_WHY: Record<string, string> = { captcha_required: '窗口里出现了验证，请真人完成', login_required: '副账号未登录，请点“打开登录窗口”登录', human_verification: '平台要求本人短信验证码/原设备扫码：请在已打开的副账号窗口完成验证（不要关窗口），之后点“已处理，继续”只读核对', link_not_found: '没找到作品链接', readback_pending: '平台审核中/读不到页面，待核对', readback_failed: '回读内容对不上，待核对', readback_needs_verification: '回读未通过，待核对' }
-const PHASE: Record<string, string> = { prepare: '准备', open: '打开后台', title: '填标题', body: '填正文', images: '上传图片', tags: '标签', ai_label: 'AI 声明', committing: '正在提交', committed: '已提交' }
+type Mismatch = { failed?: string[]; title_len?: [number, number]; body_len?: [number, number]; images?: [number, number] }
+type AgentSt = { job: { status?: string; error?: string | null; result?: { status: string; reason?: string | null; url?: string } }; accounts: Pick<Account, "id" | "handle" | "mode" | "status">[]; previews: Record<string, { identity?: string; mode?: string; error?: string }>; operation: { id: string; status: string; phase: string; last: string | null; reason: string | null; draft_parts?: string[] | null; mismatch?: Mismatch | null } | null; publication: { id?: string; verification: string; url: string | null; remote_state?: string } | null }
+const AGENT_ST: Record<string, string> = { done: '已发布并回读', draft_saved: '已存草稿（未提交）', paused: '已暂停，等真人处理', needs_verification: '已提交，待核对/回读未通过（不会重复提交）', failed: '失败', interrupted: '服务重启，任务中断，请重试', already_published: '该版本已发布过', abandoned: '已放弃（未提交）' }
+const AGENT_WHY: Record<string, string> = { captcha_required: '窗口里出现了验证，请真人完成', login_required: '副账号未登录，请点“打开登录窗口”登录', human_verification: '平台要求本人短信验证码/原设备扫码：请在已打开的副账号窗口完成验证（不要关窗口），之后点“已处理，继续”只读核对', link_not_found: '没找到作品链接', readback_pending: '平台审核中/读不到页面，待核对', readback_failed: '回读内容对不上，待核对', readback_needs_verification: '回读未通过，待核对', existing_draft: '编辑器里已有上次留下的内容（系统不沿用、也不替你删）：请在副账号窗口清空或点平台的“放弃”，再点“已处理，继续”', editor_mismatch: '提交前核对：编辑器里的内容和图文包对不上，没有提交。请看窗口里哪一项不对，清空后重新发布', draft_save_unverified: '点了存草稿，但没看到平台的成功提示：请在平台草稿箱核对', confirmation_missing: '点了发布，没找到确认按钮：结果未知，请在平台核对，不会重复提交', declaration_unconfirmed: '没确认 AI 声明已勾选，不登记：请在平台核对作品的声明', receipt_changed: '执行中发布记录有变化，请刷新核对', abandoned_by_user: '这次尝试已放弃，可重新发布', title_failed: '填标题没成功（可能超出平台字数）', body_failed: '填正文没成功', images_failed: '上传图片没成功', tags_failed: '加标签没成功', ai_label_failed: 'AI 声明没勾上或勾选态核对不到，没有提交', cover_failed: '设置封面没成功', submit_button_not_found: '没找到发布按钮，没有提交，可重试', draft_button_not_found: '没找到存草稿按钮，可重试' }
+const PART: Record<string, string> = { title: '标题', body: '正文', images: '图片', label: 'AI 声明', resume_prompt: '平台提示有未发布的草稿', error: '页面读取出错' }
+const mismatchText = (m?: Mismatch | null) => m?.failed?.length ? `不一致：${m.failed.map((k) => { const n = k === 'title' ? m.title_len : k === 'body' ? m.body_len : k === 'images' ? m.images : undefined; return (PART[k] ?? k) + (n ? `（应 ${n[0]}，实际 ${n[1]}）` : '') }).join('、')}` : ''
+const PHASE: Record<string, string> = { prepare: '准备', open: '打开后台', title: '填标题', body: '填正文', images: '上传图片', tags: '标签', ai_label: 'AI 声明', committing: '正在提交', committed: '已提交', cover: '设置封面' }
 
 function AgentPublish({ cid, channel }: { cid: string; channel: string }) {
   const [ch, setCh] = useState<AgentCh | null | undefined>(undefined)
   const [st, setSt] = useState<AgentSt | null>(null)
   const [msg, setMsg] = useState('')
+  const [baseWait, setBaseWait] = useState(false)
+  const [selected, setSelected] = useState('')
+  const [sending, setSending] = useState(false)
+  const accounts = st?.accounts ?? []
+  const accountId = accounts.length === 1 ? accounts[0].id : (accounts.find(a => a.id === selected)?.id ?? '')
   const refresh = useCallback(async () => { const x = await api<AgentSt>(`/content/${cid}/agent-publish?channel_key=${channel}`); setSt(x); return x }, [cid, channel])
   useEffect(() => { api<Record<string, AgentCh>>('/agent-publish/channels').then((m) => setCh(m[channel] ?? null)); const t = setTimeout(refresh, 0); return () => clearTimeout(t) }, [channel, refresh])
   if (ch === undefined) return null
   if (ch === null) return <span className="muted">该渠道还没有 Agent 发布技能：用图文包半自动发布，再在下方登记链接。</span>
-  const running = st?.job.status === 'running'
-  const start = async () => {
+  const running = sending || st?.job.status === 'running'
+  const preview = st?.previews?.[accountId]
+  const submitting = preview?.mode === 'submit'
+  const start = async (skip = false) => {
+    if (!accountId || !preview?.identity || running) return
+    setSending(true)
     setMsg('')
+    setBaseWait(false)
     try {
-      await post(`/content/${cid}/agent-publish`, { channel_key: channel })
+      await post(`/content/${cid}/agent-publish`, { channel_key: channel, account_id: accountId, preview: preview.identity, skip_baseline_wait: skip })
       for (let i = 0; i < 200; i++) { await new Promise((r) => setTimeout(r, 3000)); const x = await refresh(); if (x.job.status !== 'running') break }
-    } catch (e) { setMsg(String(e).replace(/^Error: \d+ /, '')) }
+    } catch (e) { const m = String(e); setBaseWait(m.includes('发布前基线')); setMsg(m.replace(/^Error: \d+ /, '')) } finally { setSending(false) }
   }
   const op = st?.operation
   const res = st?.job.result
-  const can = ch.write_enabled && (ch.verified || ch.environment === 'test')
+  const can = !!preview?.identity && submitting === ch.submit_enabled && ch.write_enabled && (ch.verified || ch.environment === 'test')
   return (
     <div style={{ border: '1px dashed #cbd5e1', borderRadius: 6, padding: 6, maxWidth: 420 }}>
       <div><b>Agent 发布</b> <span className="muted">{!ch.verified ? '技能未经实测' : '技能已实测'} · {ch.write_enabled ? (ch.submit_enabled ? '可提交发布' : '只存草稿（提交开关未开）') : '写入开关未开（负责人设置）'}</span></div>
-      <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
-        <button className="btn ghost" onClick={async () => { try { await post(`/content/${cid}/agent-publish/login-window`, { channel_key: channel }); setMsg('已打开副账号专用窗口：请真人登录一次（系统不代为登录），登录后保持窗口') } catch (e) { setMsg(String(e).replace(/^Error: \d+ /, '')) } }}>打开登录窗口</button>
-        <button className="btn" disabled={!can || running} title={can ? '' : '负责人开启写入开关、且该渠道技能经实测后才能使用'} onClick={start}>{running ? '执行中…' : op?.status === 'paused' ? '已处理，继续' : ch.submit_enabled ? 'Agent 发布' : 'Agent 存草稿'}</button>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+        <select aria-label="本次发布副账号" value={accountId} disabled={running || accounts.length < 2} onChange={e => { setSelected(e.target.value); setBaseWait(false); setMsg('') }}>
+          {accounts.length !== 1 && <option value="">{accounts.length ? '请选择副账号' : '暂无可用副账号'}</option>}
+          {accounts.map(a => <option key={a.id} value={a.id}>{a.handle}（{MODE[a.mode] ?? a.mode}{a.status === 'login_required' ? '，需重新登录' : ''}）</option>)}
+        </select>
+        <button className="btn ghost" disabled={!accountId || running} onClick={async () => { try { await post(`/content/${cid}/agent-publish/login-window`, { channel_key: channel, account_id: accountId }); setMsg('已打开副账号专用窗口：请真人登录一次（系统不代为登录），登录后保持窗口') } catch (e) { setMsg(String(e).replace(/^Error: \d+ /, '')) } }}>打开登录窗口</button>
+        <button className="btn" disabled={!can || running || !accountId} title={can ? '' : '负责人开启写入开关、且该渠道技能经实测后才能使用'} onClick={() => start()}>{running ? '执行中…' : op?.status === 'paused' ? '已处理，继续' : ch.submit_enabled ? 'Agent 发布' : 'Agent 存草稿'}</button>
       </div>
+      {preview?.error && <div className="small">{preview.error}</div>}
+      {preview?.identity && submitting !== ch.submit_enabled && <div className="small">发布模式有变化，请刷新后核对</div>}
       {op && <div className="muted" style={{ marginTop: 4 }}>进度：{PHASE[op.phase] ?? op.phase}{op.last ? ` · ${AGENT_ST[op.last] ?? op.last}` : ''}{op.reason ? `（${AGENT_WHY[op.reason] ?? op.reason}）` : ''}</div>}
+      {op?.draft_parts?.length ? <div className="small">编辑器里已有：{op.draft_parts.map((k) => PART[k] ?? k).join('、')}</div> : null}
+      {op?.mismatch?.failed?.length ? <div className="small">{mismatchText(op.mismatch)}</div> : null}
+      {op && !running && (op.status === 'paused' || op.status === 'intent') && op.phase !== 'committing' && op.phase !== 'committed' && <button className="btn ghost" title="这次还没点发布/存草稿：放弃后可重新开始（编辑器里的半成品请在窗口里自己清掉）" onClick={async () => { try { await post(`/content/${cid}/agent-publish/abandon`, { channel_key: channel, operation_id: op.id }); await refresh() } catch (e) { setMsg(String(e).replace(/^Error: \d+ /, '')) } }}>放弃这次尝试</button>}
       {res?.url && <div><a href={res.url} target="_blank" rel="noreferrer">作品链接</a> · 回读：{st?.publication?.verification}</div>}
       {st?.publication?.id && st.publication.verification !== 'passed' && st.publication.url && <button className="btn ghost" onClick={async () => { try { await post(`/publications/${st.publication!.id}/recheck`); await refresh() } catch (e) { setMsg(String(e).replace(/^Error: \d+ /, '')) } }}>重新核对（不会重复提交）</button>}
       {(st?.job.status === 'failed' || st?.job.status === 'interrupted') && <div className="banner small">执行出错：{st.job.error}</div>}
       {msg && <div className="banner small">{msg}</div>}
+      {baseWait && can && submitting && !running && <button className="btn ghost" onClick={() => start(true)} title="不等发布前基线：7 天后的复测只能拿发布后参照，仅供诊断，不进效果记忆">不等基线直接发布</button>}
     </div>
   )
 }
@@ -169,7 +200,7 @@ function ItemFlow({ it, content, reload }: { it: PlanItem; content: ContentRow |
           {pkg.images?.length ? <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0' }}>{pkg.images.map((im) => <figure key={im.asset_id} style={{ margin: 0, width: 120 }}><MediaImage id={im.asset_id} alt={im.caption} style={{ width: 120, height: 80, objectFit: 'cover', borderRadius: 4 }} /><figcaption className="muted" style={{ fontSize: 11 }}>{im.slot === 'cover' ? '封面' : im.marker} {im.caption.slice(0, 16)}</figcaption></figure>)}</div> : null}
           <button className="btn ghost" disabled={!pkg.ok} onClick={() => navigator.clipboard?.writeText(pkg.caption ?? `${pkg.title}\n\n${pkg.body}${pkg.tags?.length ? '\n\n' + pkg.tags.map((t) => `#${t}`).join(' ') : ''}`)}>{pkg.caption ? '复制英文正文' : '复制全文'}</button></>}
       </div>}
-      {content && ready && <AgentPublish cid={content.id} channel={it.channel} />}
+      {content && ready && <AgentPublish key={content.id + it.channel} cid={content.id} channel={it.channel} />}
       {msg && <span className="banner small">{msg}</span>}
     </div>
   )
@@ -311,7 +342,7 @@ export default function PlanPage({ subject }: { subject: Subject }) {
         <h3 style={{ marginTop: 0 }}>④ 闭环进度（复测与效果）</h3>
         {loop.length === 0 ? <p className="muted small">还没有已核对通过的发布，所以没有复测。</p> :
           <table><thead><tr><th>行动</th><th>渠道</th><th>复测</th><th>状态</th><th>同平台配对与学习资格</th></tr></thead>
-            <tbody>{loop.map((r) => <tr key={r.retest_id}><td className="small">{r.action}</td><td>{r.url ? <a href={r.url} target="_blank" rel="noreferrer">{CH[r.channel ?? ''] ?? r.channel}</a> : r.channel}</td><td className="small">{KIND[r.kind] ?? r.kind}<div className="muted">{fmtDate(r.due_at)}</div></td><td>{r.status === 'running' && r.baseline_status && r.baseline_status !== 'done' && r.baseline_status !== 'partial' ? '等基线采样' : r.status}{r.surfaces?.some((s) => s.endsWith('_api')) && <div className="small muted">API 轨道{r.replicates ? ` ×${r.replicates}` : ''}</div>}{r.baseline_contaminated && <div className="small" style={{ color: '#b54708' }} title="d0 基线回答已引用本次发布的链接：页面收录比基线采样早，前后对比会低估效果">基线已受影响</div>}</td><td><Comparison row={r} /></td></tr>)}</tbody></table>}
+            <tbody>{loop.map((r) => <tr key={r.retest_id}><td className="small">{r.action}</td><td>{r.url ? <a href={r.url} target="_blank" rel="noreferrer">{CH[r.channel ?? ''] ?? r.channel}</a> : r.channel}</td><td className="small">{KIND[r.kind] ?? r.kind}<div className="muted">{fmtDate(r.due_at)}</div></td><td>{r.status === 'blocked' ? <span title={REASON[r.blocked ?? ''] ?? r.blocked ?? ''}>无法对比</span> : (r.status === 'running' || r.status === 'planned') && r.baseline_status && r.baseline_status !== 'done' && r.baseline_status !== 'partial' ? '等基线采样' : RT_ST[r.status] ?? r.status}{r.status === 'blocked' && <div className="small muted">{REASON[r.blocked ?? ''] ?? r.blocked}</div>}{r.waiting && <div className="small muted" title={r.waiting}>等待：{r.waiting.startsWith('api_baseline_unavailable') ? 'API Key 未配置或不可用' : REASON[r.waiting] ?? r.waiting}</div>}{r.baseline_phase && <div className="small muted">{BASE_PHASE[r.baseline_phase] ?? r.baseline_phase}</div>}{r.surfaces?.some((s) => s.endsWith('_api')) && <div className="small muted">API 轨道{r.replicates ? ` ×${r.replicates}` : ''}</div>}{r.baseline_contaminated && <div className="small" style={{ color: '#b54708' }} title="d0 基线回答已引用本次发布的链接：页面收录比基线采样早，前后对比会低估效果">基线已受影响</div>}</td><td><Comparison row={r} /></td></tr>)}</tbody></table>}
         <p className="small muted">净变化等于改善数减去变差数，再除以可比问题数。两组变化差只描述同期变化，无法单独证明发布带来增长。</p>
       </div>
     </>

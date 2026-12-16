@@ -65,6 +65,21 @@ LOGIN_WALL = re.compile(
 )
 
 
+# Detect a restriction on the article before removing incidental login controls.
+# The comment prompt is specific to comments and does not restrict the article.
+LOGIN_REQUIRED = re.compile(
+    r"请先(?:扫码|验证码|密码)?登录|登录(?:后|才)(?:才能|才可|即可|方可|可)?"
+    r"(?:查看(?!更多(?:精彩)?评论)|可见|阅读|继续(?:阅读|查看|观看)|观看|解锁全文)"
+)
+
+
+# Incidental sign-in controls do not prove the article is restricted.
+LOGIN_OVERLAY = re.compile(
+    r"登录后查看更多(?:精彩)?评论|登录后免费畅享高清视频|扫码登录|验证码登录|密码登录|获取验证码|"
+    r"登录其他账号|登录即代表同意"
+)
+
+
 class ManualPublishError(ValueError):
     pass
 
@@ -185,7 +200,24 @@ def fetch_rendered(url: str) -> dict:
         }
 
 
-def readback(url: str, title: str, body: str, fetchers=None) -> dict:
+# Only an affirmative disclosure or a standalone badge counts. An incidental
+# mention of AI in the article cannot confirm what was shown by the platform.
+AI_LABEL_PUBLIC = re.compile(
+    r"(?:(?:本?(?:作品|内容|文章))?(?:采用|包含|含有?|使用)?AI生成内容|"
+    r"本?(?:作品|内容|文章)(?:由|为)AI生成|AI辅助创作|人工智能生成)"
+)
+
+
+def label_visible(text: str) -> bool:
+    for line in re.split(r"[\n。；;]", text or ""):
+        compact = re.sub(r"[\s\u200b-\u200d\ufeff]+", "", line)
+        statement = re.split(r"(?:作者|平台|创作)声明[：:]?", compact, maxsplit=1)[-1]
+        if AI_LABEL_PUBLIC.fullmatch(statement):
+            return True
+    return False
+
+
+def readback(url: str, title: str, body: str, fetchers=None, want_label: bool = False) -> dict:
     try:
         host = urlparse(url).hostname or ""
     except ValueError:
@@ -198,28 +230,49 @@ def readback(url: str, title: str, body: str, fetchers=None) -> dict:
         return {"result": "pending", "error": "official_readback_required"}
     fetchers = fetchers or (fetch_http, fetch_rendered)
     last: dict = {}
+    verified = None
+    overlay = False
     for f in fetchers:
         page = f(url)
         last = {k: v for k, v in page.items() if k != "text"}
         page_title, page_text = page.get("title", ""), page.get("text", "")
-        if LOGIN_WALL.search(f"{page_title} {page_text}"):
-            return {**last, "login_wall": True, "result": "pending"}
+        seen = f"{page_title} {page_text}"
+        compact = re.sub(r"[\s\u200b-\u200d\ufeff]+", "", seen)
+        if LOGIN_REQUIRED.search(compact) or LOGIN_WALL.search(LOGIN_OVERLAY.sub(" ", seen)):
+            return verified or {**last, "login_wall": True, "result": "pending"}
+        overlay = overlay or bool(LOGIN_OVERLAY.search(seen))
         if page.get("status_code") in (401, 403, 404, 429) or page.get("error") in (
             "redirect_blocked",
             "redirect_limit",
         ):
-            return {**last, "result": "pending"}
+            return verified or {**last, "result": "pending"}
         if not page.get("ok"):
             continue
         m = match_page(page_title, page_text, title, body)
         last.update(m)
-        if social:
-            if caption_matches(body, page_text):
-                return {**last, "result": "passed"}
-        elif m["shared_bigrams"] >= 5 and m["body_overlap"] >= (
-            MATCH_MIN if m["title_found"] else 0.6
-        ):
-            return {**last, "result": "passed"}
+        matches = (
+            caption_matches(body, page_text)
+            if social
+            else m["shared_bigrams"] >= 5
+            and m["body_overlap"] >= (MATCH_MIN if m["title_found"] else 0.6)
+        )
+        if not matches:
+            continue
+        if verified is None:
+            verified = {**last, "result": "passed"}
+        if not want_label:
+            return verified
+        # Only a second view of this same verified work can supply a missing label.
+        visible = label_visible(page_text)
+        verified["ai_label_visible"] = visible
+        if visible:
+            verified["ai_label_via"] = page.get("via")
+            return verified
+    if verified:
+        return verified
+    if overlay:
+        # 页面有登录层而内容没对上：可能是登录层挡住了，不能下“失败”的结论。
+        return {**last, "login_overlay": True, "result": "pending"}
     return {**last, "result": "failed" if last.get("ok") else "pending"}
 
 
@@ -436,7 +489,7 @@ def record_publication(
     )
     same = pub.remote_url == url and pub.published_version == item.current_version
     at = published_at or (pub.updated_at if same else None) or datetime.now(UTC)
-    rb = readback(url, title, body, fetchers)
+    rb = readback(url, title, body, fetchers, want_label=ai_label_applied)
     if mode in {"semi", "agent"}:
         # Serialize post identity across *different* drafts after network I/O.
         # All writers take subject, draft, account, receipt locks in this order.
@@ -498,6 +551,9 @@ def record_publication(
         # 只有节奏/历史类软提示才允许事后核对转 live；旧数据里的硬违规（gate/声明等）不能靠 recheck 洗白。
         "cadence_only": bool(violations and all(is_cadence(v) for v in violations)),
         "readback": rb,
+        "platform_label_visible": rb.get("ai_label_visible")
+        if ai_label_applied and rb["result"] == "passed"
+        else None,
         "registered_at": datetime.now(UTC).isoformat(),
         "published_title": title[:200],
         "published_body_head": body if pub.target_key in SOCIAL_PATHS else _plain(body)[:400],
@@ -521,12 +577,15 @@ def recheck(s: Session, pub: Publication, fetchers=None) -> Publication:
     """平台审核后再次核对（pending/failed → 可能 passed）。"""
     d = pub.declaration or {}
     original = _receipt_state(pub)
+    declared = d.get("actual_result") in ("agent_declared", "human_declared")
     body = d.get("published_body_head", "")
     if pub.target_key in SOCIAL_PATHS and not d.get("caption_complete") and len(body) >= 400:
         # 旧版本只保留 400 个字符，不能用截断片段证明整条文案已发布。
         rb = {"result": "pending", "error": "incomplete_caption"}
     else:
-        rb = readback(pub.remote_url, d.get("published_title", ""), body, fetchers)
+        rb = readback(
+            pub.remote_url, d.get("published_title", ""), body, fetchers, want_label=declared
+        )
     # 与半自动登记保持相同的加锁顺序，延迟回读不能覆盖新登记或重复排复测。
     s.scalar(
         select(Subject.id)
@@ -538,6 +597,8 @@ def recheck(s: Session, pub: Publication, fetchers=None) -> Publication:
     s.refresh(pub, with_for_update=True)
     if original != _receipt_state(pub):
         return pub
+    if declared and rb["result"] == "passed":
+        d = {**d, "platform_label_visible": rb.get("ai_label_visible")}
     if pub.verification == "passed":
         # 已经 passed 的发布不因一次反爬/登录墙被降级（否则会从 live 计数里静默消失、允许超额发布）。
         if rb["result"] != "passed":

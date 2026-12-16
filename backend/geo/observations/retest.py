@@ -100,15 +100,25 @@ def api_track_ready() -> bool:
     return active_api_surface() is not None
 
 
+PRE_PUBLICATION = (
+    "pre_publication"  # 发布前基线（snapshot.phase）：采完早于发布，可作 d7 学习的基线
+)
+POST_PUBLICATION = "post_publication"  # 发布后 d0 参照：仅供诊断
+
+
 def start_baseline_run(
     s: Session,
     sub: Subject,
     revision_ids: list,
     replicates: int = API_REPLICATES,
     query_set_id=None,
+    *,
+    phase: str = POST_PUBLICATION,
+    action_id=None,
 ) -> Run:
-    """发布回读通过后立刻在 API 轨道上为处理组+对照组建一个基线（d0）：每题问 replicates 次。
-    d0 在发布之后，仅用于诊断，不进入学习；如已引用新链接会额外标识。"""
+    """在 API 轨道上为处理组+对照组建一个基线：每题问 replicates 次。
+    phase=post_publication（d0）在发布之后，仅用于诊断，不进入学习；如已引用新链接会额外标识。
+    phase=pre_publication 在内容可发布时就采，采完早于发布，d7 复测可据此进入效果记忆。"""
     from geo.observations.executor import ensure_target
 
     surface = active_api_surface()
@@ -122,7 +132,7 @@ def start_baseline_run(
             select(QuerySet).where(QuerySet.subject_id == sub.id).order_by(QuerySet.version.desc())
         )
     _sf, conn, cfg = ensure_target(s, surface)
-    return plan_run(
+    run = plan_run(
         s,
         sub,
         qs,
@@ -131,6 +141,45 @@ def start_baseline_run(
         purpose="retest_base",
         only_revisions={uuid.UUID(str(x)) for x in revision_ids},
     )
+    run.snapshot = {
+        **(run.snapshot or {}),
+        "phase": phase,
+        **({"action_id": str(action_id)} if action_id else {}),
+    }
+    s.flush()
+    return run
+
+
+def is_pre_publication(run: Run | None) -> bool:
+    return bool(run) and (run.snapshot or {}).get("phase") == PRE_PUBLICATION
+
+
+def api_config_current(s: Session, run: Run) -> bool | None:
+    """基线 run 里每个 API 轨道的标准配置是否仍是当前适配器的配置。
+    True：一致（或不含 API 轨道）；False：适配器/模型已变，复测无法与它配对；None：Key 未配置等，暂时无法判断。"""
+    from geo.observations.executor import ensure_target
+    from geo.platforms import registry
+    from geo.storage.models import Surface
+
+    unknown = False
+    for k in run_surface_keys(s, run):
+        if registry.track_of(k) != "api_answer":
+            continue
+        try:
+            _sf, _conn, cfg = ensure_target(s, k)
+        except registry.SurfaceNotReady:
+            unknown = True
+            continue
+        used = set(
+            s.scalars(
+                select(PlannedSample.standard_config_id)
+                .join(Surface, Surface.id == PlannedSample.surface_id)
+                .where(PlannedSample.run_id == run.id, Surface.key == k)
+            )
+        )
+        if used != {cfg.id}:
+            return False
+    return None if unknown else True
 
 
 def baseline_cites(s: Session, run: Run, url: str | None) -> bool:
@@ -235,7 +284,7 @@ def _learning_exclusions(s: Session, rt: Retest, base: Run, after: Run, out: dic
     reasons = []
     if rt.kind not in {"d7", "scheduled"}:
         reasons.append("not_primary_horizon")
-    if base.purpose == "retest_base":
+    if base.purpose == "retest_base" and not is_pre_publication(base):
         reasons.append("post_publication_reference")
     if base.status != "done" or after.status != "done":
         reasons.append("incomplete_run")
@@ -271,6 +320,22 @@ def _learning_exclusions(s: Session, rt: Retest, base: Run, after: Run, out: dic
         reasons.append("unverified_publication")
     else:
         published = pub.updated_at or pub.verified_at
+        declaration = pub.declaration or {}
+        if declaration.get("mode") == "agent" and declaration.get("submit_time_known") is not True:
+            reasons.append("unconfirmed_submit_time")
+        if is_pre_publication(base):
+            from geo.planning.loop import PREPUB_FRESH
+
+            if not rt.action_id or base.snapshot.get("action_id") != str(rt.action_id):
+                reasons.append("prepub_action_mismatch")
+            if base.snapshot.get("prepub_item") != {
+                "id": str(pub.item_id),
+                "version": pub.published_version,
+                "channel": pub.target_key,
+            }:
+                reasons.append("prepub_content_mismatch")
+            if published and base.created_at < published - PREPUB_FRESH:
+                reasons.append("stale_prepub_baseline")
         if baseline_cites(s, base, pub.remote_url):
             out["baseline_contaminated"] = True
             reasons.append("baseline_cites_publication")
@@ -301,14 +366,15 @@ def _learning_exclusions(s: Session, rt: Retest, base: Run, after: Run, out: dic
     return reasons
 
 
-def compare(s: Session, rt: Retest) -> dict:
-    """同一批单元前后配对。保留诊断记录，污染、错窗或跨平台汇总不进入策略。"""
+def compare(s: Session, rt: Retest, gw=None) -> dict:
+    """同一批单元前后配对。保留诊断记录，污染、错窗或跨平台汇总不进入策略。
+    保留旧调用方的 gw 参数。跨版本只在内存中对齐提及，不调用模型或覆盖原始证据。"""
     from geo.learning.memory import paired_comparison, record_effect
 
     s.flush()
     s.refresh(rt, with_for_update=True)
     base, after = s.get(Run, rt.baseline_run_id), s.get(Run, rt.run_id)
-    out = paired_comparison(s, rt)
+    out = paired_comparison(s, rt, align_versions=True)
     out["replicates"] = after.replicates
     out["learning_exclusions"] = _learning_exclusions(s, rt, base, after, out)
     out["learning_eligible"] = not out["learning_exclusions"]

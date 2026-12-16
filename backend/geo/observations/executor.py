@@ -282,7 +282,8 @@ def _finish_judgment(
         at.judgment = _judge(gw, prompt, at.answer_text, sub)
     except Exception as exc:
         at.error = f"judge_failed:{type(exc).__name__}"
-        ps.status = "failed"
+        # A budget pause must leave this unit discoverable for judgment-only resume.
+        ps.status = "planned" if isinstance(exc, BudgetExceeded) else "failed"
         s.commit()
         if isinstance(exc, BudgetExceeded):
             raise
@@ -587,6 +588,13 @@ def resume_paused(s: Session, gw: ModelGateway | None = None) -> str | None:
         .with_for_update(skip_locked=True)
     )
     if run is None:
+        return None
+    from geo.observations.retest import is_pre_publication
+    from geo.planning.loop import prepub_claim_valid
+
+    if is_pre_publication(run) and not prepub_claim_valid(s, run):
+        run.status = "cancelled"
+        s.commit()
         return None
     run.status = "running"
     s.commit()

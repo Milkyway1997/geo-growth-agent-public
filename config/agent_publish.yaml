@@ -15,7 +15,7 @@ channels:
     title: {selector: "div[contenteditable=true]"}
     body: {selector: "body", frame: "iframe[id^=ueditor]", mode: html_frame}
     images: {mode: paste, frame: "iframe#ueditor_0", done_selector: "img[data-from-paste]", wait_s: 90}
-    ai_label: {text: ["采用AI生成内容"], checked_selector: ""}
+    ai_label: {text: ["采用AI生成内容"], checked_label: "采用AI生成内容"}
     draft: {text: ["存草稿", "保存草稿"]}
     submit: {text: ["发布"], confirm_text: ["确认发布", "确定", "确认"]}
     success: {text_contains: ["发布成功", "提交成功", "审核中"]}

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from datetime import datetime
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -217,7 +217,7 @@ def trace_many(
             _surface(out, surface)["cited"] += 1
             out["cited"] = True
             out["match"] = hit
-            out["first_seen_at"] = at.isoformat()
+            out["first_seen_at"] = at.astimezone(UTC).isoformat()
     for pub in pending:
         finalize(pub)
     if include_retrieval:

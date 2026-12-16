@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import uuid
 
@@ -28,7 +30,7 @@ MIN_N = 5  # 至少这么多“有改善空间的配对问题”才开始偏离�
 PRIOR_L = 0.5
 
 
-def paired_comparison(s: Session, rt: Retest) -> dict:
+def paired_comparison(s: Session, rt: Retest, *, align_versions: bool = False) -> dict:
     from geo.learning.pairing import contrast
     from geo.metrics.core import SampleRecord
     from geo.observations.executor import sample_records
@@ -69,7 +71,23 @@ def paired_comparison(s: Session, rt: Retest) -> dict:
                 )
             rows.append(r)
         panels.append(rows)
-    return contrast(*panels, treated, control, common)
+    stats = None
+    if align_versions:
+        from geo.learning.pairing import align_mentions
+        from geo.observations.executor import aliases_for
+
+        subject = s.get(Subject, rt.subject_id)
+        names = [subject.name, *aliases_for(subject)]
+        digest = hashlib.sha256(json.dumps(names, ensure_ascii=False).encode()).hexdigest()
+        previous = (rt.comparison or {}).get("rejudged") or {}
+        if previous.get("names_sha256") and previous["names_sha256"] != digest:
+            raise ValueError("paired_aliases_changed")
+        panels[0], panels[1], stats = align_mentions(*panels, treated | control, names)
+        stats["names_sha256"] = digest
+    result = contrast(*panels, treated, control, common)
+    if stats and stats["rejudged"]:
+        result["rejudged"] = stats
+    return result
 
 
 def paired_outcomes(s: Session, rt: Retest) -> dict:

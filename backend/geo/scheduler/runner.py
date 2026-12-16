@@ -5,12 +5,15 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 import uuid
 from contextlib import contextmanager
 
 from geo.jobs.errors import failure_summary
 from geo.storage.db import session_scope
 from geo.storage.models import Schedule, ScheduleFire, Subject
+
+PREPUB_SWEEP_S = 300  # 调度每 30 秒一轮；可发布内容每 5 分钟扫一次就够（Agent 发布入口会当场补建）
 
 log = logging.getLogger("geo.scheduler")
 
@@ -213,6 +216,7 @@ def _log_failure(operation: str):
 class SchedulerThread:
     def __init__(self, every_s: float = 30.0):
         self.every_s, self._stop = every_s, threading.Event()
+        self._last_prepub = float("-inf")
         self._t = threading.Thread(target=self._loop, daemon=True, name="scheduler")
 
     def start(self) -> None:
@@ -246,7 +250,16 @@ class SchedulerThread:
 
                 with session_scope() as s:
                     maybe_send(s)
-            if os.environ.get("GEO_AUTO_RETEST") == "1":
+            auto_retest = os.getenv("GEO_AUTO_RETEST") == "1"
+            baseline = os.getenv("GEO_RETEST_API_BASELINE") == "1"
+            if auto_retest and baseline and time.monotonic() - self._last_prepub >= PREPUB_SWEEP_S:
+                self._last_prepub = time.monotonic()
+                with _log_failure("pre-publication baselines"):  # 可发布内容先采发布前基线
+                    from geo.planning.loop import ensure_prepub_baselines
+
+                    with session_scope() as s:
+                        ensure_prepub_baselines(s)
+            if auto_retest or baseline:
                 with _log_failure(
                     "retest processing"
                 ):  # 闭环：到期复测 → 对比 → 效果记忆（一次推进一个，复测占用浏览器）
@@ -254,5 +267,5 @@ class SchedulerThread:
 
                     with session_scope() as s:
                         process_due_retests(
-                            s, collect_baselines=os.getenv("GEO_RETEST_API_BASELINE") == "1"
+                            s, collect_baselines=baseline, prepub_only=not auto_retest
                         )

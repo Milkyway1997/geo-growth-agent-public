@@ -20,7 +20,10 @@ _engine = None
 def engine():
     global _engine
     if _engine is None:
-        _engine = create_engine(database_url(), pool_pre_ping=True)
+        # 会话时区固定为 UTC：库里读出的时间一律带 +00:00，接口与证据里的时间不随数据库服务器所在时区变化。
+        _engine = create_engine(
+            database_url(), pool_pre_ping=True, connect_args={"options": "-c timezone=UTC"}
+        )
     return _engine
 
 
