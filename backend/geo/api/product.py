@@ -702,6 +702,10 @@ def list_runs(sid: uuid.UUID) -> list[dict]:
                     "created_at": r.created_at.isoformat(),
                     "job": jobs.get(f"run:{r.id}"),
                     "pause": (r.snapshot or {}).get("pause") if r.status == "paused" else None,
+                    # 复测基线的时点：pre_publication（发布前）| post_publication（发布后 d0）
+                    "phase": (r.snapshot or {}).get("phase")
+                    if r.purpose == "retest_base"
+                    else None,
                 }
             )
         return out
@@ -1413,6 +1417,13 @@ def refill_run(rid: uuid.UUID) -> dict:
             raise HTTPException(409, "真人题单只能在真人提问页登记，不能自动补采")
         if run.status == "running":
             raise HTTPException(409, "本轮正在执行，请等待运行完成")
+        from geo.observations.retest import is_pre_publication
+        from geo.planning.loop import prepub_claim_valid
+
+        if is_pre_publication(run) and (
+            run.status == "cancelled" or not prepub_claim_valid(s, run)
+        ):
+            raise HTTPException(409, "发布前采样已失效，请检查计划与发布状态")
         n = refill_failed(s, run)
         left = (
             s.query(PlannedSample).filter_by(run_id=rid, status="planned").count()
@@ -2095,8 +2106,44 @@ def agent_publish_channels() -> dict:
 
 
 class AgentPubIn(BaseModel):
+    preview: str | None = Field(None, max_length=80)
     channel_key: str
     account_id: uuid.UUID | None = None
+    # 发布前基线还在采样时默认先不发（几分钟）。确实要现在发：传 true，复测只能拿发布后参照，仅供诊断。
+    skip_baseline_wait: bool = False
+
+
+class AbandonAttempt(BaseModel):
+    channel_key: str
+    operation_id: uuid.UUID
+
+
+def _publish_accounts(s, item, channel, *, login=False):
+    from geo.storage.models import ChannelAccount
+
+    return list(
+        s.scalars(
+            select(ChannelAccount)
+            .where(
+                ChannelAccount.subject_id == item.subject_id,
+                ChannelAccount.channel_key == channel,
+                ChannelAccount.role == "secondary",
+                ChannelAccount.status.in_(("active", "login_required") if login else ("active",)),
+            )
+            .order_by(ChannelAccount.created_at, ChannelAccount.id)
+        )
+    )
+
+
+def _select_publish_account(s, it, channel, requested, *, login=False):
+    choices = _publish_accounts(s, it, channel, login=login)
+    if requested is not None and any(a.id == requested for a in choices):
+        return requested
+    if requested is not None or not choices:
+        raise HTTPException(422, "请核对该对象和渠道的可用副账号")
+    if len(choices) != 1:
+        raise HTTPException(409, "该渠道有多个副账号，请明确选择本次账号")
+    return choices[0].id
 
 
 def _agent_key(cid, ch) -> str:
@@ -2123,9 +2170,33 @@ def agent_publish_start(cid: uuid.UUID, body: AgentPubIn) -> dict:
             from geo.publish.targets import assert_writable
 
             assert_writable(t)
-            identity = A.expected_identity(s, it, body.channel_key, account_id=body.account_id)
+            selected_id = _select_publish_account(s, it, body.channel_key, body.account_id)
+            identity = A.expected_identity(s, it, body.channel_key, account_id=selected_id)
+            if not body.account_id or body.preview != identity:
+                raise HTTPException(409, "预览已变化，请刷新并重新核对图文包、账号和发布模式")
         except (A.AgentPublishError, WriteRefused) as e:
             raise HTTPException(422, _agent_msg(str(e))) from e
+        from geo.storage.models import Publication
+
+        started = s.scalar(
+            select(Publication).where(
+                Publication.item_id == cid, Publication.target_key == body.channel_key
+            )
+        )  # 已开始的发布（如等真人验证后继续）不拦
+        fresh = started is None or A.abandoned_placeholder(s, started)
+        wait = (
+            not body.skip_baseline_wait
+            and fresh
+            and A._submit_enabled(t)
+            and _prepub_wait(s, it, body.channel_key)
+        )
+        s.commit()  # 刚建的发布前基线要留下（下面抛 409 会回滚本会话）
+        if wait:
+            raise HTTPException(
+                409,
+                "发布前基线还在采样（API 轨道，通常几分钟）。等它采完再发布，7 天后的复测才能进入效果记忆；"
+                "确实要现在发，选“不等基线直接发布”（复测仅供诊断）。",
+            )
 
     def run():
         with session_scope() as s:
@@ -2133,7 +2204,7 @@ def agent_publish_start(cid: uuid.UUID, body: AgentPubIn) -> dict:
                 s,
                 s.get(ContentItem, cid),
                 body.channel_key,
-                account_id=body.account_id,
+                account_id=selected_id,
                 expected_identity=identity,
             )
             from geo.jobs import product_jobs as PJ
@@ -2144,43 +2215,104 @@ def agent_publish_start(cid: uuid.UUID, body: AgentPubIn) -> dict:
     return {"job": key}
 
 
+def _prepub_wait(s, item, channel) -> bool:
+    """可发布内容还没有发布前基线就先建一个（调度线程几分钟内采完）；还在采样时返回 True。"""
+    from geo.planning.loop import (
+        ensure_prepub_for_item,
+        prepub_baseline_state,
+        prepub_worker_enabled,
+    )
+    from geo.storage.models import Action
+
+    if not prepub_worker_enabled() or item.status != "ready" or item.action_id is None:
+        return False
+    action = s.get(Action, item.action_id)
+    if action is None or action.subject_id != item.subject_id or action.target != channel:
+        return False
+    ensure_prepub_for_item(s, item)
+    return prepub_baseline_state(s, action, item=item) == "sampling"
+
+
 def _agent_msg(e: str) -> str:
+    from geo.jobs.errors import hint_for
+
     if e.startswith("production_write_disabled"):
         return "该渠道的 Agent 发布写入开关未开启（负责人在 config/targets.yaml 设置 production_write_enabled）；现在请用半自动发布"
     if e.startswith("no_target"):
         return "该渠道没有配置 Agent 发布目标；请用半自动发布"
-    return e
+    if e.startswith("guard："):
+        return "发布守卫未通过：" + e.removeprefix("guard：")
+    if e.startswith("attempt_changed"):
+        return "尝试已更新，请刷新后核对"
+    return hint_for(e) or "发布状态发生变化，请刷新后核对账号、声明和当前尝试"
+
+
+@router.post("/content/{cid}/agent-publish/abandon")
+def agent_publish_abandon(cid: uuid.UUID, body: AbandonAttempt) -> dict:
+    """真人核对窗口后，放弃一次还没点发布/存草稿的尝试；点过的只能核对，不能放弃。"""
+    from geo.publish import agent as A
+    from geo.storage.models import ContentItem
+
+    if (_jobs.get(_agent_key(cid, body.channel_key)) or {}).get("status") == "running":
+        raise HTTPException(409, "该内容在这个渠道的 Agent 发布正在进行")
+    with session_scope() as s:
+        it = s.get(ContentItem, cid)
+        if it is None:
+            raise HTTPException(404)
+        try:
+            return A.abandon_attempt(s, it, body.channel_key, operation_id=body.operation_id)
+        except A.AgentPublishError as e:
+            raise HTTPException(409, _agent_msg(str(e))) from e
 
 
 @router.get("/content/{cid}/agent-publish")
-def agent_publish_status(cid: uuid.UUID, channel_key: str) -> dict:
-    from geo.storage.models import Publication, PublishOperation
+def agent_publish_status(
+    cid: uuid.UUID, channel_key: str, review_account: uuid.UUID | None = None
+) -> dict:
+    from geo.publish import agent as A
+    from geo.publish.targets import WriteRefused
+    from geo.storage.models import ContentItem, Publication
 
     job = _jobs.get(_agent_key(cid, channel_key)) or {}
     with session_scope() as s:
+        item = s.get(ContentItem, cid)
+        if item is None:
+            raise HTTPException(404)
         pub = s.scalar(
             select(Publication).where(
                 Publication.item_id == cid, Publication.target_key == channel_key
             )
         )
-        op = (
-            s.scalar(
-                select(PublishOperation)
-                .where(PublishOperation.publication_id == pub.id, PublishOperation.kind == "agent")
-                .order_by(PublishOperation.created_at.desc())
-            )
-            if pub
-            else None
-        )
+        op = A._latest_op(s, pub) if pub else None
+        choices = _publish_accounts(s, item, channel_key, login=True)
+        previews = {}
+        for account in choices:
+            if account.status != "active" or job.get("status") == "running":
+                continue
+            try:
+                previews[str(account.id)] = A.approval(
+                    s, item, channel_key, account.id, review=review_account == account.id
+                )
+            except (A.AgentPublishError, WriteRefused) as exc:
+                previews[str(account.id)] = {"error": _agent_msg(str(exc))}
         return {
             "job": {k: v for k, v in job.items()},
+            "previews": previews,
+            "accounts": [
+                {"id": str(a.id), "handle": a.handle, "mode": a.mode, "status": a.status}
+                for a in choices
+            ],
             "operation": (
                 {
+                    "id": str(op.id),
                     "status": op.status,
                     "phase": op.phase,
                     "last": (op.result or {}).get("last"),
                     "reason": (op.result or {}).get("reason"),
                     "steps": (op.result or {}).get("steps"),
+                    # 停下时的形状信息（哪一项、长度/张数），不含表单内容
+                    "draft_parts": (op.result or {}).get("draft_parts"),
+                    "mismatch": (op.result or {}).get("mismatch"),
                     "expected": op.expected_outcome,
                 }
                 if op
@@ -2204,7 +2336,10 @@ def agent_publish_login_window(cid: uuid.UUID, body: AgentPubIn) -> dict:
             raise HTTPException(404)
         try:
             sp = A.spec_for(body.channel_key)
-            acc = pick_account(s, it.subject_id, body.channel_key, body.account_id)
+            selected_id = _select_publish_account(
+                s, it, body.channel_key, body.account_id, login=True
+            )
+            acc = pick_account(s, it.subject_id, body.channel_key, selected_id)
         except (A.AgentPublishError, AccountPickError) as e:
             raise HTTPException(422, str(e)) from e
         if acc is None or acc.role != "secondary":

@@ -7,9 +7,13 @@
 
 from __future__ import annotations
 
+import os
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from geo.jobs.errors import hint_for
+from geo.publish import agent as agent_pub
 from geo.storage.models import (
     Action,
     ChannelAccount,
@@ -20,6 +24,7 @@ from geo.storage.models import (
     Publication,
     QuerySet,
     QuerySetItem,
+    Retest,
     Run,
     Schedule,
     Subject,
@@ -27,7 +32,15 @@ from geo.storage.models import (
 
 KIND_NAME = {"monitor": "定期监测", "audit": "官网检查", "review": "周复盘", "retest": "复测"}
 
-TODO_VERSION = "todo-v2"
+TODO_VERSION = "todo-v5"  # Pre-flight, paused operations and retest reminders.
+# Agent 发布停下的原因（给清单标题用，详细处理办法在发布计划页）
+AGENT_PAUSE = {
+    "captcha_required": "窗口里出现了验证",
+    "login_required": "副账号未登录",
+    "human_verification": "平台要求本人短信/扫码验证",
+    "existing_draft": "编辑器里有上次留下的内容",
+    "editor_mismatch": "提交前核对没通过",
+}
 LEVEL_ORDER = {"blocker": 0, "do": 1, "info": 2}
 
 
@@ -179,6 +192,23 @@ def subject_todos(s: Session, sub: Subject) -> list[dict]:
                 "tasks",
             )
         )
+    pending_rt = s.scalar(
+        select(func.count())
+        .select_from(Retest)
+        .where(Retest.subject_id == sub.id, Retest.status.in_(("planned", "running")))
+    )
+    if pending_rt and os.environ.get("GEO_AUTO_RETEST") != "1":
+        out.append(
+            _item(
+                "auto_retest_off",
+                "blocker",
+                "负责人",
+                f"到期复测不会自动跑（{pending_rt} 条待复测）",
+                "后端没开 GEO_AUTO_RETEST=1：d7/d14 到期后不会采样，也不会写效果记录。"
+                "用 deploy/mac-start.sh 启动（已默认打开），或在 .env 写 GEO_AUTO_RETEST=1 后重启后端。",
+                "tasks",
+            )
+        )
     # 2 问题集
     qs = s.scalar(
         select(QuerySet).where(QuerySet.subject_id == sub.id).order_by(QuerySet.version.desc())
@@ -294,26 +324,82 @@ def subject_todos(s: Session, sub: Subject) -> list[dict]:
         if blk:
             continue
         pubs = s.scalars(select(Publication).where(Publication.item_id == it.id)).all()
-        real = [p for p in pubs if p.target_key not in test_keys]
-        if real:
-            continue
+        real = [
+            p
+            for p in pubs
+            if p.target_key not in test_keys and not agent_pub.abandoned_placeholder(s, p)
+        ]
         ch = act.target if act is not None else None
+        name = (formats().get(ch or "") or {}).get("name") or ch or "目标渠道"
+        short = (ver.title or "")[:30]
+        if real:
+            # Agent 尝试停下等人处理时发布记录已建好；不列出来这篇就会从清单里消失。
+            pend = agent_pub.pending_attempt(s, it, ch) if ch else None
+            if pend and pend["clicked"]:
+                out.append(
+                    _item(
+                        f"agent_unknown:{it.id}",
+                        "blocker",
+                        "运营",
+                        f"{name}《{short}》已点发布、结果还没核实",
+                        "Agent 点了发布但还没确认结果（不会重复提交）。核实之前，这个对象的其他内容不能再提交："
+                        "在「发布计划」点“已处理，继续”或“重新核对”，或到平台作品管理里核对。",
+                        "plan",
+                        content_id=str(it.id),
+                        channel=ch,
+                    )
+                )
+            elif pend:
+                why = AGENT_PAUSE.get(pend["reason"] or "", pend["reason"] or "未完成")
+                out.append(
+                    _item(
+                        f"agent_paused:{it.id}",
+                        "do",
+                        "运营",
+                        f"{name}《{short}》的 Agent 发布停下了：{why}",
+                        "还没点发布。到「发布计划」看处理办法：在副账号窗口处理完点“已处理，继续”；"
+                        "内容或设置已变就点“放弃这次尝试”再重新发布。",
+                        "plan",
+                        content_id=str(it.id),
+                        channel=ch,
+                    )
+                )
+            continue
         pkg = ((it.brief or {}).get("packages") or {}).get(ch or "", {})
         ready_pkg = bool(pkg.get("ok"))
-        name = (formats().get(ch or "") or {}).get("name") or ch or "目标渠道"
+        pre = agent_pub.preflight(s, it, ch) if ch and ready_pkg else None
+        if pre is not None and not pre["ok"]:
+            out.append(
+                _item(
+                    f"publish:{it.id}",
+                    "do",
+                    "负责人" if pre["owner"] else "运营",
+                    f"{name}《{short}》Agent 发布前自检没通过",
+                    (hint_for(pre["code"]) or pre["code"])
+                    + "。不处理的话点“Agent 发布”也会被同样拦下；也可以改用图文包半自动发布。",
+                    "plan",
+                    content_id=str(it.id),
+                    channel=ch,
+                    agent_check=pre["code"],
+                )
+            )
+            continue
         out.append(
             _item(
                 f"publish:{it.id}",
                 "do",
                 "运营",
-                f"在{name}发布《{(ver.title or '')[:30]}》并登记链接",
+                f"在{name}发布《{short}》" + ("" if pre else "并登记链接"),
                 (
-                    "图文包已就绪：复制标题/正文/图片到平台后台（或打开 Agent 存好的草稿），按平台功能标注 AI 生成，点发布；"
+                    "可以用 Agent 发布：在「发布计划」该条目点“Agent 发布”。平台要求短信/扫码验证时由真人在副账号窗口完成；"
+                    "发布后系统自动回读、登记并安排复测。"
+                    if pre
+                    else "图文包已就绪：复制标题/正文/图片到平台后台（或打开 Agent 存好的草稿），按平台功能标注 AI 生成，点发布；"
                     "发布后回到内容页登记链接，系统回读核对并自动安排复测。"
                     if ready_pkg
                     else "内容已通过门槛，先在内容页生成该渠道的图文包，再发布并登记链接。"
                 ),
-                "content",
+                "plan" if pre else "content",
                 content_id=str(it.id),
                 channel=ch,
             )
@@ -351,8 +437,6 @@ def subject_todos(s: Session, sub: Subject) -> list[dict]:
         )
     # 复测到期超过 1 天还没开始（以前只在日志里：API Key 不可用时 API 基线的复测保持待测，不退回消费端）
     from datetime import UTC, datetime, timedelta
-
-    from geo.storage.models import Retest
 
     late = s.scalars(
         select(Retest).where(

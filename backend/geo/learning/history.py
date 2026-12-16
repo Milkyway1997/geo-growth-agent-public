@@ -33,6 +33,7 @@ def timeline(s: Session, sid, limit: int = 200) -> list[dict]:
             pub.c.target_key,
             pub.c.remote_url,
             Run.status,
+            Run.snapshot["phase"].as_string(),
             after.id,
             EffectRecord,
         )
@@ -56,7 +57,7 @@ def timeline(s: Session, sid, limit: int = 200) -> list[dict]:
         else set()
     )
     result = []
-    for rt, title, channel, url, baseline, after_id, effect in rows:
+    for rt, title, channel, url, baseline, phase, after_id, effect in rows:
         wrong = (
             title is None
             or (rt.publication_id is not None and channel is None)
@@ -90,6 +91,10 @@ def timeline(s: Session, sid, limit: int = 200) -> list[dict]:
                 "replicates": comp.get("replicates"),
                 "baseline_contaminated": bool(comp.get("baseline_contaminated")),
                 "baseline_status": baseline,
+                # 基线时点：pre_publication（发布前专采）| post_publication（发布后 d0，仅诊断）| None（常规监测 run）
+                "baseline_phase": phase if not wrong else None,
+                "blocked": comp.get("blocked") if rt.status == "blocked" else None,
+                "waiting": comp.get("waiting") if rt.status in ("planned", "running") else None,
                 "by_surface": comp.get("by_surface") or {},
                 "learning_eligible": eligible,
                 "learning_exclusions": reasons,

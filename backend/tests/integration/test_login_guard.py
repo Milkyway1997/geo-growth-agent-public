@@ -57,8 +57,16 @@ def test_preflight_and_background_share_the_same_approval(monkeypatch):
         c.execute(text("TRUNCATE subject,product_job CASCADE"))
     with session_scope() as s:
         item = ContentItem(subject_id=get_or_create_subject(s, "Preview").id, current_version=1)
-        s.add(item)
+        account = ChannelAccount(
+            subject_id=item.subject_id,
+            channel_key="douyin",
+            handle="preview",
+            role="secondary",
+            declaration_status="required",
+        )
+        s.add_all([item, account])
         s.flush()
+        aid = str(account.id)
         endpoint = f"/api/content/{item.id}/agent-publish"
     pending = []
     checked = Mock(return_value="fixture-identity")
@@ -81,7 +89,14 @@ def test_preflight_and_background_share_the_same_approval(monkeypatch):
         ),
     )
     monkeypatch.setattr(agent, "agent_publish", publish)
-    response = TestClient(app).post(endpoint, json={"channel_key": "douyin"})
+    response = TestClient(app).post(
+        endpoint,
+        json={
+            "channel_key": "douyin",
+            "account_id": aid,
+            "preview": "fixture-identity",
+        },
+    )
     assert response.status_code == 200 and len(pending) == 1
     checked.assert_called_once()
     pending.pop()()

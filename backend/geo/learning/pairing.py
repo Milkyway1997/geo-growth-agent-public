@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from dataclasses import replace
 
 from geo.metrics.core import SampleRecord, known_mention
 
@@ -21,6 +22,58 @@ def _key(r: SampleRecord) -> tuple:
         r.observed_region,
         r.judge_version,
     )
+
+
+def align_mentions(baseline, retest, revisions: set[str], names: list[str]):
+    """Project v1/v2 mentions onto one rule for otherwise identical live cells.
+
+    Never rewrite the original judgment or infer a recommendation. Both sides
+    use the same frozen names. Ambiguous duplicates remain unknown.
+    """
+    from geo.evaluation.judge import JUDGE_VERSION, find_mention
+
+    panels = [list(baseline), list(retest)]
+    index = []
+    for panel in panels:
+        positions = {}
+        for i, row in enumerate(panel):
+            if row.prompt_revision_id not in revisions or row.intent_group == "brand":
+                continue
+            key = _key(row)[:-1]  # All matching fields except the judgment version.
+            positions[key] = None if key in positions else i
+        index.append(positions)
+    stats = {
+        "rejudged": 0,
+        "mention_changed": 0,
+        "judge_version": JUDGE_VERSION,
+        "method": "paired_mention_v1_to_v2",
+        "model_calls": 0,
+        "current_changed": 0,
+    }
+    for key in index[0].keys() & index[1].keys():
+        i, j = index[0][key], index[1][key]
+        if i is None or j is None:
+            continue
+        a, b = panels[0][i], panels[1][j]
+        if JUDGE_VERSION != "judge-v2" or (a.judge_version, b.judge_version) not in (
+            ("judge-v1", "judge-v2"),
+            ("judge-v2", "judge-v1"),
+        ):
+            continue
+        if not all(
+            known_mention(r) and r.answer_text.strip() and not r.judgment.get("refused")
+            for r in (a, b)
+        ):
+            continue
+        for panel, pos, r in ((panels[0], i, a), (panels[1], j, b)):
+            mention = find_mention(r.answer_text, names) is not None
+            if r.judge_version != JUDGE_VERSION:
+                stats["rejudged"] += 1
+                stats["mention_changed"] += int(r.mention != mention)
+            else:
+                stats["current_changed"] += int(r.mention != mention)
+            panel[pos] = replace(r, judge_version=JUDGE_VERSION, mention=mention)
+    return *panels, stats
 
 
 def _cells(rows: list[SampleRecord], ids: set[str], surface: str) -> dict:
