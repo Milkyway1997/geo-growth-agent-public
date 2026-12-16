@@ -61,6 +61,12 @@ The runtime provider handles planning, extraction, writing and evaluation. Use a
 * TikTok and Instagram require approved photos. X uses a conservative 240-character ASCII caption including spaces and the call to action. The internal title is excluded. No social account tokens or automatic social posting are required. The website is read-only. Production publishing is disabled.
 * Use a separate local browser profile, database, API keys and test environment for each installation. Only submit material you are authorized to share with the model providers.
 
+### Retests and publishing approvals
+
+Leave `GEO_RETEST_API_BASELINE` and `GEO_AUTO_RETEST` at `0` for offline evaluation. The first can spend API credits on queued pre-publication samples even when automatic retests are off. Enabling both also schedules eligible drafts for baseline sampling. The [workflow guide](docs/WORKFLOW.md) describes the four settings and how to refresh a stale publishing preview.
+
+Comparing compatible v1/v2 mention judgments uses saved text locally. Original answers and judgments remain intact. Unverified publication times and mismatched content versions stay out of effect learning.
+
 ## Tests and contributions
 
 ~~~sh
